@@ -14,13 +14,14 @@ from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
+from native_graph import native_relations
 
 SCHEMA = "repomap.atlas.v1"
-SKIP_DIRS = {".git", ".hg", "node_modules", "__pycache__", ".venv", "venv", ".next", ".nuxt", "vendor", "coverage", ".tox", ".mypy_cache", ".pytest_cache", "dist", "build"}
+SKIP_DIRS = {".git", ".hg", "node_modules", "__pycache__", ".venv", "venv", ".next", ".nuxt", "vendor", "coverage", ".tox", ".mypy_cache", ".pytest_cache", "dist", "build", "target"}
 LANGUAGES = {".py":"Python", ".pyi":"Python", ".js":"JavaScript", ".mjs":"JavaScript", ".cjs":"JavaScript", ".jsx":"JavaScript", ".ts":"TypeScript", ".tsx":"TypeScript", ".mts":"TypeScript", ".cts":"TypeScript", ".html":"HTML", ".htm":"HTML", ".css":"CSS", ".scss":"Stylesheet", ".md":"Markdown", ".rst":"Documentation", ".json":"JSON", ".toml":"TOML", ".yaml":"YAML", ".yml":"YAML", ".sh":"Shell", ".go":"Go", ".rs":"Rust", ".java":"Java", ".rb":"Ruby"}
-LANGUAGES.update({".svg": "SVG", ".txt": "Text", ".ini": "INI", ".cfg": "Configuration"})
+LANGUAGES.update({".hlsl":"HLSL", ".hlsli":"HLSL", ".c":"C", ".h":"C/C++ header", ".cpp":"C++", ".cc":"C++", ".hpp":"C++ header", ".svg": "SVG", ".txt": "Text", ".ini": "INI", ".cfg": "Configuration"})
 JS_EXTS = {".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts"}
-RELATION_KINDS = {"imports", "dynamic_import", "reexports", "loads", "styles", "links"}
+RELATION_KINDS = {"imports", "dynamic_import", "reexports", "loads", "styles", "links", "module", "includes", "manifest"}
 RUNTIME_KINDS = RELATION_KINDS - {"links"}
 
 
@@ -298,6 +299,16 @@ def build_atlas(root: Path, repo_url: str = "", revision: str = "", source_prefi
                     ref={"specifier":spec,"kind":"links","line":masked[:m.start()].count('\n')+1,"bindings":[],"method":"markdown-pattern"}
                     resolve_ref(rel,ref,local(rel,spec))
 
+    native = native_relations(texts)
+    for e in native['edges']:
+        e['id'] = f"{e['source']}:{e['line']}:{e['kind']}:{e['target']}"
+    edges.extend(native['edges'])
+    unresolved.extend(native['unresolved'])
+    external.extend(native['external_imports'])
+    notices.extend(native['notices'])
+    for path, symbols in native['symbols'].items():
+        by_id[path]['symbols'] = symbols
+
     # One relationship per source/target/kind/line; binding lists are preserved.
     unique={}
     for edge in edges:
@@ -311,7 +322,7 @@ def build_atlas(root: Path, repo_url: str = "", revision: str = "", source_prefi
             outgoing[edge['source']].add(edge['target']);incoming[edge['target']].add(edge['source'])
     for n in nodes:
         n['incoming']=len(incoming[n['id']]);n['outgoing']=len(outgoing[n['id']])
-    entry=[]
+    entry=list(native['entry_points'])
     for n in nodes:
         if n['role']!='source':continue
         reasons=[]
@@ -326,6 +337,8 @@ def build_atlas(root: Path, repo_url: str = "", revision: str = "", source_prefi
     reading=[]
     readme=next((n['id'] for n in nodes if n['name'].lower().startswith('readme') and '/' not in n['id']),None)
     if readme:reading.append({'file':readme,'reason':'Read the project’s own explanation first.'})
+    if native['entry_points'] and 'Cargo.toml' in by_id:
+        reading.append({'file':'Cargo.toml','reason':'Start with the Cargo package or workspace manifest.'})
     if entry:
         start=entry[0]['file'];reading.append({'file':start,'reason':entry[0]['reasons'][0]+'.'})
         visited = {start}
@@ -350,7 +363,7 @@ def build_atlas(root: Path, repo_url: str = "", revision: str = "", source_prefi
     for n in nodes:
         path='/'.join(x for x in (prefix,n['id']) if x)
         n['url']=canonical+'/blob/'+commit+'/'+quote(path,safe='/') if source_links else ''
-    return {'schema':SCHEMA,'generated_at':datetime.now(timezone.utc).isoformat(),'repository':{'name':root.name,'url':canonical,'revision':commit,'subdir':prefix,'dirty':dirty,'source_links':source_links},'nodes':nodes,'edges':edges,'entry_points':entry[:12],'reading_path':reading,'unresolved':unresolved,'external_imports':external,'notices':notices,'excluded':dict(excluded),'stats':{'files':len(nodes),'relationships':len(edges),'source_files':sum(n['role']=='source' for n in nodes),'test_files':sum(n['role']=='test' for n in nodes),'unresolved':len(unresolved)},'limits':{'max_files':max_files,'max_bytes':max_bytes,'python':'AST imports resolved against local module paths, including relative and src-layout imports. This is not runtime dispatch analysis.','javascript':'Lexical static imports, literal dynamic imports, require, and reexports. Computed imports, bundler aliases, template expressions, and framework magic are not resolved.','other':'HTML parser; CSS and Markdown patterns. Other languages are inventoried without inferred relationships.','impact':'Reverse reachability through import/load/style edges. Tests are reachable files, not measured test coverage.'}}
+    return {'schema':SCHEMA,'generated_at':datetime.now(timezone.utc).isoformat(),'repository':{'name':root.name,'url':canonical,'revision':commit,'subdir':prefix,'dirty':dirty,'source_links':source_links},'nodes':nodes,'edges':edges,'entry_points':entry[:12],'reading_path':reading,'unresolved':unresolved,'external_imports':external,'notices':notices,'excluded':dict(excluded),'stats':{'files':len(nodes),'relationships':len(edges),'source_files':sum(n['role']=='source' for n in nodes),'test_files':sum(n['role']=='test' for n in nodes),'unresolved':len(unresolved)},'limits':{'max_files':max_files,'max_bytes':max_bytes,'python':'AST imports resolved against local module paths, including relative and src-layout imports. This is not runtime dispatch analysis.','javascript':'Lexical static imports, literal dynamic imports, require, and reexports. Computed imports, bundler aliases, template expressions, and framework magic are not resolved.','native':'Rust module declarations, explicit paths, Cargo local path dependencies, and qualified module prefixes. No macro expansion, cfg evaluation, reexport tracing, or external crate resolution. Quoted C/HLSL includes resolve only beside the source file. Requires Node.js 18+.', 'other':'HTML parser; CSS and Markdown patterns. Remaining languages are inventoried without inferred relationships.','impact':'Reverse reachability through import, module, manifest, include, load, and style edges. Tests are reachable files, not measured test coverage.'}}
 
 
 def impact_of(atlas: dict, path: str) -> list[dict]:

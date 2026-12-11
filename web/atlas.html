@@ -10,7 +10,7 @@
 <header class="topbar">
   <a class="brand" href="#" aria-label="Repomap home"><span class="brand-icon" aria-hidden="true">◈</span> repomap <span class="brand-edition">ATLAS</span></a>
   <span class="top-note">Find your bearings. Follow the evidence.</span>
-  <div class="top-actions"><button id="load-report">Open report</button><button id="export-notes" class="button-primary">Export handoff</button></div>
+  <div class="top-actions"><button id="search-repos" class="button-primary">Search GitHub</button><button id="load-report">Open report</button><button id="download-map">Save map</button><button id="export-notes">Export handoff</button></div>
   <input id="report-file" type="file" accept=".json,application/json" hidden>
 </header>
 <div id="notice" class="notice" role="status" hidden></div>
@@ -64,6 +64,19 @@
   <footer class="page-footer"><span>REPOMAP / Built for the next person in the codebase.</span><span id="scan-stamp"></span></footer>
 </main>
 </div>
+<dialog id="repo-dialog" aria-labelledby="repo-dialog-title">
+  <div class="dialog-heading"><div><span class="eyebrow">YOUR NEXT CODEBASE</span><h2 id="repo-dialog-title">Find a repository. Get your bearings.</h2></div><button id="close-repo-dialog" aria-label="Close repository search">Close</button></div>
+  <p class="dialog-intro">Paste a public GitHub URL or search for a project. Repomap reads a pinned snapshot and builds the map in your browser.</p>
+  <form id="repo-search-form"><label for="repo-query">GitHub URL, owner/repo, or keywords</label><div class="repo-search-row"><input id="repo-query" type="search" maxlength="256" placeholder="https://github.com/larpcity/larp" autocomplete="off" required><button id="run-repo-search" class="button-primary">Search</button></div></form>
+  <div id="repo-search-status" role="status" aria-live="polite"></div>
+  <div id="repo-results"></div>
+  <section id="repo-scope" hidden aria-label="Scan configuration"><h3 id="scan-repo-name"></h3><p id="scan-revision"></p><label for="repo-directory">Directory to scan</label><select id="repo-directory"><option value="">Entire repository</option></select><p id="scan-estimate"></p><div class="scan-actions"><button id="start-repo-scan" class="button-primary">Build map</button><button id="cancel-repo-task" hidden>Cancel</button></div></section>
+  <div id="scan-progress-wrap" hidden><progress id="repo-progress" max="100" value="0" aria-label="Source files downloaded"></progress><p id="scan-progress-label"></p></div>
+  <div class="repo-limit-note"><strong>Source stays in your browser.</strong><p>No repository code runs. No GitHub sign-in needed. Rust, JS/TS, web files, and quoted C/HLSL includes have relationship scanners. Python relationships require a local CLI scan.</p><p>Public GitHub rate limits apply. Browser scans support up to 800 readable files / 32 MB, excluding files over 512 KB. Use a smaller directory for larger repositories.</p></div>
+</dialog>
+<script id="scan-core">/*__SCAN_CORE__*/</script>
+<script>/*__GITHUB_CLIENT__*/</script>
+<script>/*__GITHUB_UI__*/</script>
 <script id="atlas-data" type="application/json">/*__ATLAS_DATA__*/</script>
 <script>/*__ATLAS_JS__*/</script>
 </body></html>

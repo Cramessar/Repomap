@@ -6,21 +6,29 @@
 
 `atlas.py` inventories readable files, extracts Python AST imports and JS lexical references, then resolves them against local file/module indexes. It emits `repomap.atlas.v1` in the report's `atlas` field. Self edges are omitted; duplicate evidence at the same file/line/kind/target is combined. Every edge preserves its resolver and source location. Unresolved and external imports are separate inventories.
 
-`atlas_view.py` bundles `web/atlas.html`, `atlas.css`, `atlas.js`, and graph data into one HTML file. The data block escapes HTML delimiters and JavaScript line separators. Rendering escapes report strings, and source links allow only commit-pinned GitHub URLs. The standalone viewer does not fetch assets, run repository code, or call AI services.
+`atlas_view.py` bundles the HTML, styles, viewer, shared scanner, GitHub client, search dialog, and graph data into one HTML file. The data block escapes HTML delimiters and JavaScript line separators. Rendering escapes report strings, and source links allow only commit-pinned GitHub URLs. Opening a saved report makes no network requests. Explicit GitHub searches and scans fetch public metadata and source; the viewer never runs target code or calls AI services.
 
 `report_server.py` serves Atlas reports on loopback and retains the legacy renderer for older report formats. `symbol_graph.py` uses the same resolved graph to map named imports to exact-file definitions. The legacy `flow_trace` analyzer now uses Atlas edges instead of ambiguous basename matching.
+
+## Public GitHub scanning
+
+`web/github-client.js` uses anonymous GitHub REST repository search/metadata/commit/tree calls and immutable `raw.githubusercontent.com` file URLs. It refuses truncated trees and requires a complete selected scope within 800 files / 32 MB / 512 KB per file. Six bounded workers fetch source with timeouts, abort propagation, file-size checks, and Git blob SHA-1 verification when Web Crypto is available. A failed request aborts the scan rather than publishing a partial graph. Binary/non-UTF8 sources and excluded files are counted. The client never requests credentials, follows symlinks, downloads submodules, or executes source.
+
+`web/github-ui.js` owns search, snapshot inspection, scope selection, progress, cancellation, and transactional report replacement. A Web Worker runs the trusted static scanner; source enters it as message data. Cancellation terminates the worker and invalidates stale results. The current graph is replaced only after download, analysis, and schema validation succeed. Save map downloads graph metadata without source bodies.
+
+`web/scan-core.js` is a dependency-free shared resolver for Rust Cargo path dependencies, module trees, qualified module prefixes, and quoted C/C++/HLSL includes. The browser also uses its JS/web-file lexical resolvers. The Python CLI invokes this same trusted module through `native_graph.py`, passing target text over stdin with a timeout; it never imports target modules or invokes Cargo. Node.js 18+ is optional for existing Python/JS CLI usage and required for native-language relationships. Missing Node or a resolver failure produces an explicit inventory-only notice.
 
 ## Navigation
 
 The interface uses a deterministic column layout with bounded node counts. Full data remains in the file inventory, evidence list, and impact panel. Graph nodes and file rows share selection; filtering narrows the inventory without silently removing relationships. Keyboard users can select nodes, move between tabs with arrows/Home/End, and press `/` to search. On small screens the file navigator collapses and the graph scrolls within its own container.
 
-Change impact is breadth-first reverse reachability over import/load/style edges. Cycles are visited once; the first recorded route is a shortest path. This includes static type-only and conditional imports and therefore intentionally overapproximates some runtime dependencies. It cannot discover dependencies the resolver does not represent.
+Change impact is breadth-first reverse reachability over import, module, manifest, include, load, and style edges. Cycles are visited once; the first recorded route is a shortest path. This includes static type-only and conditional imports and therefore intentionally overapproximates some runtime dependencies. It cannot discover dependencies the resolver does not represent.
 
 ## Storage and sharing
 
 Notes are browser-local and revision-scoped. Export produces Markdown, including reading suggestions, the current impact paths, and user notes. Loading a report reads a user-selected JSON file locally, validates the schema, and replaces the current graph. Failed validation keeps the current report.
 
-`requirements.txt` contains the only runtime package dependency, Click. Python's standard library performs analysis and serving. `scripts/acceptance.py` scans pinned external checkouts and verifies independently selected source facts. `scripts/build_showcase.py` assembles the generated acceptance reports into a static review site.
+`requirements.txt` contains the only runtime package dependency, Click. Python's standard library performs Python/web analysis and serving; the shared native resolver uses Node without npm dependencies. `scripts/acceptance.py` scans pinned external checkouts and verifies independently selected source facts. `scripts/build_showcase.py` assembles the generated acceptance reports into a static review site.
 
 ## Deliberate limits
 

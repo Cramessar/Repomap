@@ -1,12 +1,13 @@
 # Real-repository acceptance
 
-Validated on December 11, 2026, in the requested order: Relay first, then an independent public repository, Pallets Flask. Targets were analyzed as source; their applications, dependencies, and test suites were not installed or executed by Repomap.
+Validated on December 11, 2026, in the requested order: Relay first, then Pallets Flask, followed by the requested Rust/HLSL repository LARP. Targets were analyzed as source; their applications, dependencies, and test suites were not installed or executed by Repomap.
 
 ## Pinned inputs
 
 | Target | Repository | Commit | Scope |
 | --- | --- | --- | --- |
 | Relay | [Cramessar/cramessar.github.io](https://github.com/Cramessar/cramessar.github.io) | `d586f76d514086466fd0043f625c45857b29769b` | `relay/` |
+| LARP | [larpcity/larp](https://github.com/larpcity/larp) | `e2123dc75c32af4c8ecf2e87f56f3d5c790072e0` | Repository root |
 | Flask | [pallets/flask](https://github.com/pallets/flask) | `49943b5a94413a530761350f04e896f76e8d620e` | Repository root |
 
 ## Relay: exact expected graph
@@ -43,6 +44,14 @@ Checks verify these source facts:
 
 Changing `src/flask/app.py` reaches 68 dependent files, including 39 test files. This is static reachability, not executed tests or measured coverage. All 11 unresolved references are template-generated URLs and are classified `dynamic-template`; the scanner does not invent their runtime destinations.
 
+## LARP: Cargo, Rust, and shader evidence
+
+546 readable files, 5,945 resolved relationships, and 11 unresolved local references at the pinned commit. Relationships comprise 323 Rust module declarations, 5,422 qualified Rust module-prefix references, 46 Cargo manifest links, 68 quoted includes, and 86 documentation links. Multiple source lines between the same files are distinct evidence records, not distinct architectural components.
+
+The acceptance script independently verifies `main.rs:6 → advisor.rs`, the `larp_gpu::Counting` reference at `main.rs:62 → crates/larp-gpu/src/lib.rs`, the workspace dependency at `apps/larp/Cargo.toml:18`, and `lib.rs:18 → submitzones.rs`. Shader `07c93bfb77fecebb.compute.hlsl` includes `view_heap_layout.hlsli` at line 23 and `trace_shadow_rays.hlsli` at line 46.
+
+The reading path starts at README, Cargo.toml, and `apps/larp/src/main.rs`. The core library has 216 reachable dependents. Twenty-eight files exceed the 512 KB limit and 90 file types are unsupported. In particular, excluded `host.rs` and `lower.rs` remain unresolved module targets; children outside their resolved module trees receive parser notices. This is a bounded static map, not full Cargo/compiler coverage.
+
 ## Reproduce
 
 Use fresh target directories. If these repositories already exist locally, check out the pinned commits in isolated clones so you do not disturb ongoing work.
@@ -53,12 +62,16 @@ git -C ../relay-acceptance checkout --detach d586f76d514086466fd0043f625c45857b2
 git clone https://github.com/pallets/flask.git ../flask-acceptance
 git -C ../flask-acceptance checkout --detach 49943b5a94413a530761350f04e896f76e8d620e
 
+git clone https://github.com/larpcity/larp.git ../larp-acceptance
+git -C ../larp-acceptance checkout --detach e2123dc75c32af4c8ecf2e87f56f3d5c790072e0
+
 python -m unittest discover -s tests -v
-python scripts/acceptance.py --relay ../relay-acceptance --flask ../flask-acceptance --output ../atlas-acceptance
+node --test tests/test_scan_core.cjs tests/test_github_client.cjs
+python scripts/acceptance.py --relay ../relay-acceptance --flask ../flask-acceptance --larp ../larp-acceptance --output ../atlas-acceptance
 python scripts/build_showcase.py --reports ../atlas-acceptance --output ../atlas-showcase
 ```
 
-The acceptance script checks each commit and independently selected source lines before checking graph results. It writes JSON, standalone HTML, and a compact `acceptance.json`. The showcase contains the two actual generated reports with a switcher and JSON downloads.
+The acceptance script checks each commit and independently selected source lines before checking graph results. It writes JSON, standalone HTML, and a compact `acceptance.json`. The showcase contains the three actual generated reports with a switcher and JSON downloads.
 
 ## Verification scope
 
@@ -71,3 +84,13 @@ The acceptance check is a targeted set of falsifiable source assertions. It is n
 Checked the generated reports in a browser at desktop width and in a 390px mobile frame (375px content area with its scrollbar). No page-level horizontal overflow was present. File search/selection, focused maps, the reading path, change-impact paths, source permalink targets, keyboard tab navigation and graph selection, and note persistence across reload all worked.
 
 Opening the generated Flask JSON replaced the current report and displayed the expected 223/299/11 counts. An invalid report was rejected while preserving the current graph. Export handoff produced the success state; automated retrieval of the downloaded file was not verified because the browser download wait timed out.
+
+## Public search and live scan verification
+
+On December 11, 2026, the actual browser flow searched for `https://github.com/larpcity/larp`, inspected its default branch, downloaded 546 eligible files (24.1 MB), and generated a map in a worker. The upstream branch had advanced to `2447376c3800e553599b5b6ec4f2ad8c5fa2e3d9`; that live map contained 5,952 relationships and 11 unresolved references. The pinned acceptance example above intentionally remains reproducible at its earlier commit.
+
+A live keyword search for `larpcity` returned six GitHub results. Cancelling an in-progress scan preserved the current map. A non-GitHub URL was rejected. The generated map was downloaded through Save map and reopened through Open report, preserving the live 546/5,952/11 counts. Shader include evidence linked to the live commit at lines 23 and 46.
+
+Automated coverage includes 24 Python tests and 15 Node tests: the shared native resolver, explicit path attributes, workspace aliases, root-package tests, ambiguity, comments/raw strings/lifetimes, quoted includes, public input validation, immutable downloads, size limits, binary exclusions, rate limits, cancellation, and failed-download handling.
+
+The search dialog was checked in a 390 px frame (375 px content area); both the page and dialog had equal client and scroll widths, with no horizontal overflow.

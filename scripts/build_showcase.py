@@ -12,13 +12,15 @@ parser.add_argument('--output',type=Path,required=True)
 args=parser.parse_args()
 args.output.mkdir(parents=True,exist_ok=True)
 css='''<style>.sample-bar{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:12px 30px;background:#121b27;border-bottom:1px solid #273241;font-size:13px}.sample-bar span{color:#a4b0c2;font-size:12px;letter-spacing:1px}.sample-bar a{padding:4px 9px;border-radius:5px;color:#a4b0c2}.sample-bar a[aria-current=page]{background:#24414a;color:#68e1e8}.sample-bar .download{margin-left:auto}@media(max-width:720px){.sample-bar{padding:10px 18px;gap:10px}.sample-bar span{width:100%}.sample-bar .download{margin-left:0}}</style>'''
-for name,page in [('relay','index.html'),('flask','flask.html')]:
+samples=[('relay','index.html','Relay'),('flask','flask.html','Flask')]
+if (args.reports/'larp.json').exists(): samples=[('larp','index.html','LARP'),('relay','relay.html','Relay'),('flask','flask.html','Flask')]
+for name,page,label in samples:
     report=json.loads((args.reports/f'{name}.json').read_text())
     nav='<nav class="sample-bar" aria-label="Acceptance snapshots"><span>REAL REPOSITORY SCANS</span>'
-    for target,href,label in [('relay','index.html','Relay'),('flask','flask.html','Flask')]:
+    for target,href,label in samples:
         current=' aria-current="page"' if name==target else ''
         nav+=f'<a href="{href}"{current}>{label}</a>'
-    nav+=f'<a class="download" href="{name}.json" download>Download this report</a></nav>'
+    nav+='<span class="download">PINNED EXAMPLES · USE SEARCH GITHUB FOR YOUR OWN</span></nav>'
     html=build_html(report).replace('</head>',css+'</head>',1).replace('</header>','</header>'+nav,1)
     (args.output/page).write_text(html,encoding='utf-8')
     (args.output/f'{name}.json').write_text(json.dumps(report,indent=2),encoding='utf-8')

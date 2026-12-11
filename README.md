@@ -8,6 +8,7 @@ The map is built from source files, with import locations and commit-pinned link
 
 ## A map with a job to do
 
+- **Search GitHub:** paste a public repo URL, `owner/repo`, or keywords. Inspect the pinned snapshot, choose a directory, and build its map in your browser. **Save map** downloads the current graph for later reopening.
 - **Explore:** searchable file inventory, role filters, a bounded overview, and focused neighborhoods. Every relationship has a source file, line, specifier, and resolver method.
 - **Reading path:** start with project documentation, then follow likely entry points into implementation and related tests. Suggestions are explained and remain editable through your notes.
 - **Change impact:** reverse dependency paths show direct and transitive dependents, including reachable test files. This is a review aid, not measured test coverage.
@@ -16,9 +17,19 @@ The map is built from source files, with import locations and commit-pinned link
 
 An offline HTML report contains its own interface and Atlas data. Open it directly in a browser, or serve it locally. Use **Open report** to explore another generated JSON report without uploading it.
 
+## Try a public repository in the app
+
+Choose **Search GitHub**, paste `https://github.com/larpcity/larp`, then select **Search → Inspect repository → Build map**. Keyword searches work too. Download progress is cancellable, and a failed scan preserves the current map. **Save map** exports the current graph; **Open report** reloads it offline.
+
+Public scans contact GitHub directly without credentials or a proxy. Repository code is never run. The browser downloads source at one pinned commit, checks file size and Git blob hashes when Web Crypto is available, and analyzes it in a worker. No source body is saved in the report or uploaded to Repomap.
+
+The browser limit is 800 readable files, 512,000 bytes per file, and 32 MB total. Choose a smaller directory when a scope is too large. GitHub rate limits, truncated trees, failed downloads, and excluded files are surfaced explicitly. Browser scans use built-in exclusions; `.repomapignore` applies to local CLI scans only. For Rust workspaces, scan the workspace root to include Cargo manifests and cross-crate targets.
+
+Browser analysis supports Rust, JS/TS, HTML/CSS/Markdown references, and quoted C/C++/HLSL includes. Python files appear in the inventory; use the CLI for Python AST relationships or for private repositories. A saved report opens without network access; new searches and scans require GitHub connectivity.
+
 ## Get started
 
-Requires Python 3.10+, Git for remote scans, and Click. The report viewer has no build step or external dependencies.
+Requires Python 3.10+, Git for remote scans, and Click. Install Node.js 18+ for Rust/C/C++/HLSL relationships in CLI scans; without Node these files are explicitly marked as inventory only. The report viewer has no build step or external dependencies.
 
 ```bash
 git clone https://github.com/Cramessar/Repomap.git
@@ -70,6 +81,8 @@ Atlas skips common generated/dependency directories, symlinks, binary or oversiz
 | JS / TS | Lexed static imports, literal `import()`, `require()`, and reexports; `.mjs` / `.cjs` included | No computed imports, bundler aliases, package exports resolution, or full JS/TS grammar |
 | HTML | Local script, stylesheet, icon, and anchor references | Template-generated URLs remain unresolved |
 | CSS / Markdown | CSS imports and inline Markdown links | Pattern-based, intentionally limited |
+| Rust | Cargo local path dependencies, `mod` declarations, `#[path]`, and qualified module prefixes | Lexical analysis; includes conditional branches, no macro expansion, cfg evaluation, reexport origin tracing, or external crate resolution. Cargo parsing covers common inline dependencies, not every TOML form |
+| C / C++ / HLSL | Quoted local `#include` references | Resolves beside the including file; no compiler include paths or system headers |
 | Other inventoried languages | File metadata | No invented dependency edges |
 
 Arrows point **from the referencing file to its dependency**. Documentation links are optional on the map and excluded from change impact. Named-symbol reports resolve bindings to the imported file; they do not match unrelated definitions by name. Reexport chains and namespace/default bindings stay at the file level instead of claiming an unverified symbol origin. The compatibility `call_sites` field now contains import-site evidence, identified by `site_kind: "import"`.
@@ -78,12 +91,13 @@ The overview shows up to six representative files per column; focus mode shows u
 
 ## Real-repository acceptance
 
-Validated in sequence against two commit-pinned public snapshots:
+Validated in sequence against three commit-pinned public snapshots:
 
 | Project | Readable files | Resolved relationships | Unresolved local references |
 | --- | ---: | ---: | ---: |
 | Relay, inside the portfolio | 10 | 6 | 0 |
 | Pallets Flask | 223 | 299 | 11 template-generated URLs |
+| LARP | 546 | 5,945 | 11 (including two excluded Rust module targets) |
 
 For Relay, changing `engine.js` reaches the UI, its `.mjs` tests, and the HTML entry. For Flask, `app.py` has 68 reachable dependents, including 39 test files. These counts describe static dependency reachability, not a claim that all behavior or tests were executed.
 
@@ -91,7 +105,7 @@ For Relay, changing `engine.js` reaches the UI, its `.mjs` tests, and the HTML e
 
 ```bash
 python -m unittest discover -s tests -v
-node --check web/atlas.js  # Optional syntax check when Node is installed
+node --test tests/test_scan_core.cjs tests/test_github_client.cjs
 ```
 
 ## AI and legacy reports

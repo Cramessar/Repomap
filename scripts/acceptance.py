@@ -11,6 +11,7 @@ from atlas_view import build_html
 from symbol_graph import build_symbol_graph
 
 RELAY_SHA = 'd586f76d514086466fd0043f625c45857b29769b'
+LARP_SHA = 'e2123dc75c32af4c8ecf2e87f56f3d5c790072e0'
 FLASK_SHA = '49943b5a94413a530761350f04e896f76e8d620e'
 
 
@@ -70,15 +71,45 @@ def check_flask(checkout: Path):
     return a, {'target':'Flask','revision':FLASK_SHA,'files':len(a['nodes']),'relationships':len(a['edges']),'unresolved':len(a['unresolved']),'checks':'passed','app_dependents':len(impacts),'reachable_test_files':sum(roles[i['file']]=='test' for i in impacts),'named_imported_symbols':len(symbols)}
 
 
+
+def check_larp(checkout: Path):
+    require(git_value(checkout,'rev-parse','HEAD')==LARP_SHA,'LARP commit must match the accepted snapshot')
+    checks=[('apps/larp/src/main.rs',6,'mod advisor;'),
+            ('apps/larp/src/main.rs',62,'larp_gpu::Counting'),
+            ('apps/larp/Cargo.toml',18,'larp-gpu.workspace = true'),
+            ('crates/larp-gpu/src/lib.rs',18,'mod submitzones;'),
+            ('shaders/replace/07c93bfb77fecebb.compute.hlsl',23,'#include "view_heap_layout.hlsli"'),
+            ('shaders/replace/07c93bfb77fecebb.compute.hlsl',46,'#include "trace_shadow_rays.hlsli"')]
+    for path,line,text in checks:
+        require(text in (checkout/path).read_text().splitlines()[line-1],f'Source check {path}:{line}')
+    a=build_atlas(checkout,'https://github.com/larpcity/larp',LARP_SHA)
+    expected={('apps/larp/src/main.rs','apps/larp/src/advisor.rs','module',6),
+              ('apps/larp/src/main.rs','crates/larp-gpu/src/lib.rs','imports',62),
+              ('apps/larp/Cargo.toml','crates/larp-gpu/Cargo.toml','manifest',18),
+              ('crates/larp-gpu/src/lib.rs','crates/larp-gpu/src/submitzones.rs','module',18),
+              ('shaders/replace/07c93bfb77fecebb.compute.hlsl','shaders/replace/view_heap_layout.hlsli','includes',23),
+              ('shaders/replace/07c93bfb77fecebb.compute.hlsl','shaders/replace/trace_shadow_rays.hlsli','includes',46)}
+    require(expected <= {(e['source'],e['target'],e['kind'],e['line']) for e in a['edges']},'Rust module, Cargo dependency, qualified crate reference and shader includes match source lines')
+    require(len(a['nodes'])==546 and len(a['edges'])==5945,'Pinned LARP inventory and relationship counts match')
+    require(a['excluded'].get('oversized_files')==28,'Large source files are explicitly excluded')
+    require(a['entry_points'][0]['file']=='apps/larp/src/main.rs','LARP executable is the first entry candidate')
+    require([s['file'] for s in a['reading_path']][:3]==['README.md','Cargo.toml','apps/larp/src/main.rs'],'Reading path starts with project, workspace, executable')
+    require({e['specifier'] for e in a['unresolved'] if e['kind']=='module'}=={'host','lower'},'Oversized Rust module targets remain unresolved')
+    require(all('/blob/'+LARP_SHA+'/' in n['url'] for n in a['nodes']),'Source links pin the LARP snapshot')
+    require(not any('relationships are unavailable' in n['message'] for n in a['notices']),'Shared native resolver ran successfully')
+    return a, {'target':'LARP','revision':LARP_SHA,'files':len(a['nodes']),'relationships':len(a['edges']),'unresolved':len(a['unresolved']),'checks':'passed','excluded_oversized':28,'core_dependents':len(impact_of(a,'crates/larp-core/src/lib.rs'))}
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--relay',type=Path,required=True,help='Portfolio checkout at the pinned commit')
     parser.add_argument('--flask',type=Path,help='Optional Flask checkout at the pinned commit; checked after Relay')
+    parser.add_argument('--larp',type=Path,help='Optional LARP checkout at the pinned commit')
     parser.add_argument('--output',type=Path,default=Path('/tmp/repomap-acceptance'))
     args=parser.parse_args()
     args.output.mkdir(parents=True,exist_ok=True)
     cases=[('relay',check_relay,args.relay)]
     if args.flask: cases.append(('flask',check_flask,args.flask))
+    if args.larp: cases.append(('larp',check_larp,args.larp))
     results=[]
     for name,check,checkout in cases:
         atlas,result=check(checkout)
