@@ -10,6 +10,7 @@ The map is built from source files, with import locations and commit-pinned link
 
 - **Search GitHub:** paste a public repo URL, `owner/repo`, or keywords. Inspect the pinned snapshot, choose a directory, and build its map in your browser. **Save map** downloads the current graph for later reopening.
 - **Explore:** searchable file inventory, role filters, a bounded overview, and focused neighborhoods. Every relationship has a source file, line, specifier, and resolver method.
+- **Diagnostics:** searchable API routes, injected dependencies, SQLModel tables/fields and client requests, with a review queue and portable evidence export. Trace across the stack using distinct relationship types.
 - **Functions:** every detected function/method in source order, with signatures and definition links. Search by name or `#32`, then explore a draggable node graph, direct calls, function references, and transitive impact paths. Search across the repository to jump directly to a definition.
 - **Reading path:** start with project documentation, then follow likely entry points into implementation and related tests. Suggestions are explained and remain editable through your notes.
 - **Change impact:** reverse dependency paths show direct and transitive dependents, including reachable test files. This is a review aid, not measured test coverage.
@@ -30,7 +31,7 @@ Browser analysis supports Rust, JS/TS, HTML/CSS/Markdown references, and quoted 
 
 ### Follow an individual method
 
-In the pinned LARP example, find `crates/larp-gpu/src/resource.rs` and select **Browse all 145 functions**. Search `#32` to choose `Memory::for_resource`. **Neighborhood** shows its caller and dependencies; **Trace impact** follows callers back; **Dependencies** follows calls forward. Choose one or two hops, drag nodes, pan, zoom, or select a neighbor to continue. The impact list includes longer resolved paths beyond the bounded graph.
+In the pinned LARP example, find `crates/larp-gpu/src/resource.rs` and select **Browse all 145 functions**. Search `#32` to choose `Memory::for_resource`. **Neighborhood** shows its caller and dependencies; **Trace impact** follows callers back; **Dependencies** follows calls forward. Choose one, two, four or eight hops, drag nodes, pan, zoom, or select a neighbor to continue. The impact list includes longer resolved paths beyond the bounded graph.
 
 For this method, `committed` calls it at line 2796; it calls `Memory::new` at 1106 and `resource_attributes` at 1110. Each evidence link opens the exact pinned source. Function references, such as callback registration, use dashed edges and can be excluded. These are potential change paths, not proof that every reachable function will break.
 
@@ -108,6 +109,23 @@ Function evidence is stored separately in `atlas.call_graph`; imports alone neve
 
 Unresolved calls never become guessed impact edges. Reports keep per-function unresolved counts and bounded samples (Rust/JS: five distinct expressions per function, up to 50,000 samples; Python: up to 20,000 sites). Same-name samples elsewhere are search leads only. Absence of callers does **not** establish safe removal. HTTP routing, dependency injection, model/table usage, and endpoint-test reachability are not ordinary call edges. Parser gaps are shown in the function workspace. Other languages retain their file-level view. Older Atlas reports remain usable and explain when function data is unavailable.
 
+## Trace a change across the stack
+
+Open **Full stack → Diagnostics → Trace a shared dependency** in the showcase. `get_current_active_superuser` reaches six protected API routes, their six client requests and React consumers. Choose **Trace impact**, increase graph depth, and inspect the full paths below. Enable **Include endpoint tests** for source test-request evidence. To investigate schema usage, filter **Model fields** and search `is_superuser`.
+
+The CLI produces these diagnostic relationships automatically; no target imports or installs are needed:
+
+| Evidence | Supported patterns | Boundary |
+| --- | --- | --- |
+| Client → route | Literal fetch/axios calls, imported generated clients, HTTP method + mounted FastAPI path | Origins, proxies, runtime overrides and dynamic URLs are not inferred |
+| Injected provider | FastAPI Depends/Security, Annotated aliases, app/router/mount/decorator dependencies | Dynamic, ambiguous and implicit external providers stay in the review queue |
+| Data usage | SQLModel table/field declarations, inherited fields, typed Session reads/staged writes, typed field access | No raw SQL, migrations, committed-write guarantee or arbitrary ORM inference |
+| Test → endpoint | Typed FastAPI/Starlette TestClient requests | Source reachability only; tests are not executed |
+
+The graph preserves source locations and labels defaults and conditional registrations. Competing route registrations remain unresolved unless declaration order is established within the same router registration. Supported patterns are intentionally conservative; a zero count never establishes safety. Diagnostic relationships live in `atlas.diagnostics`, separately from ordinary function calls. Older saved reports still open.
+
+Fresh browser scans index client request sites, but **Python server diagnostics require a CLI report**. Use the interpreter required by the target project; the pinned full-stack example requires Python 3.14 or newer. **Open report** loads the generated JSON. **Save map**, **Export diagnostics** and **Export handoff** retain evidence for review.
+
 ## Real-repository acceptance
 
 Validated in sequence against four commit-pinned public snapshots:
@@ -117,17 +135,19 @@ Validated in sequence against four commit-pinned public snapshots:
 | Relay, inside the portfolio | 10 | 6 | 0 |
 | Pallets Flask | 223 | 308 | 11 template-generated URLs |
 | LARP | 546 | 5,945 | 11 (including two excluded Rust module targets) |
-| Full Stack FastAPI | 226 | 381 | 15; plus one Python 3.14 syntax gap on the Python 3.12 audit host |
+| Full Stack FastAPI | 226 | 385 | 15; no Python parser gaps with Python 3.14 |
 
 For Relay, changing `engine.js` reaches the UI, its `.mjs` tests, and the HTML entry. For Flask, `app.py` has 74 reachable dependents, including 44 test files. Nested Python project roots recovered imports in its example applications. These counts describe static dependency reachability, not a claim that all behavior or tests were executed.
 
-The **Full stack** example and **Visibility audit** follow the account flow through React, a generated TypeScript SDK, FastAPI, and SQLModel/PostgreSQL. Against the same pinned source, resolver fixes increased file relationships from **103 to 381**, call/reference sites from **688 to 1,025**, and generated SDK methods from **0 to 23**. All 203 frontend alias imports and 60 backend `app` imports previously classified as external now resolve locally. The audit links to the exact evidence and explains the remaining HTTP, authorization, data-model, parser-version, and browser-Python gaps. It does not claim complete full-stack visibility.
+The **Full stack** example and **Visibility audit** follow React → generated requests → FastAPI → injected permissions → SQLModel. At the pinned snapshot, all **23 generated requests** connect to routes, with **40 injection sites**, **2 models / 14 fields**, **25 model reads**, **20 staged writes**, and **53 test request sites**. The permission-helper impact is checked against six specific routes and the React admin screen. Two review items remain: an implicit external form provider and a development-only route. Configuration, transaction, migration and browser-parser limits remain explicit.
+
+The earlier Python 3.12 audit is retained as historical baseline data. Current acceptance uses Python 3.14; differences include both resolver improvements and recovered syntax support.
 
 [Full-stack audit and next steps](docs/FULLSTACK_AUDIT.md) · [Acceptance evidence and reproduction](docs/ACCEPTANCE.md) · [Commands](COMMANDS.md) · [Architecture](docs/ARCHITECTURE.md)
 
 ```bash
 python -m unittest discover -s tests -v
-node --test tests/test_scan_core.cjs tests/test_github_client.cjs tests/test_calls.cjs
+node --test tests/*.cjs
 ```
 
 ## AI and legacy reports

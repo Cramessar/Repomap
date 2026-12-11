@@ -32,6 +32,7 @@
   <div class="tabbar" role="tablist" aria-label="Explorer views">
     <button role="tab" id="tab-map" aria-controls="view-map" aria-selected="true" data-view="map">◈ <span>Explore</span></button>
     <button role="tab" id="tab-functions" aria-controls="view-functions" aria-selected="false" tabindex="-1" data-view="functions">⌘ <span>Functions</span></button>
+    <button role="tab" id="tab-diagnostics" aria-controls="view-diagnostics" aria-selected="false" tabindex="-1" data-view="diagnostics">⌁ <span>Diagnostics</span></button>
     <button role="tab" id="tab-reading" aria-controls="view-reading" aria-selected="false" tabindex="-1" data-view="reading">↳ <span>Reading path</span></button>
     <button role="tab" id="tab-impact" aria-controls="view-impact" aria-selected="false" tabindex="-1" data-view="impact">◎ <span>Change impact</span></button>
     <button role="tab" id="tab-details" aria-controls="view-details" aria-selected="false" tabindex="-1" data-view="details">≡ <span>Scan details</span></button>
@@ -54,14 +55,23 @@
           <aside class="function-index" aria-label="Function index"><div class="function-index-heading"><strong id="function-file"></strong><span id="function-count"></span></div><div id="function-file-note" class="analysis-notice" hidden></div><label for="function-search">Find a function or number</label><input id="function-search" type="search" placeholder="Name, type, or #32"><label class="function-all-label"><input id="function-all-files" type="checkbox"> Search across repository</label><div id="function-list"></div><button id="function-more" hidden>Show more functions</button></aside>
           <div class="function-workspace">
             <div id="function-selection"></div>
-            <div class="function-toolbar"><div class="segmented" aria-label="Function connections"><button id="function-neighbors" aria-pressed="true">Neighborhood</button><button id="function-callers" aria-pressed="false">Trace impact</button><button id="function-dependencies" aria-pressed="false">Dependencies</button></div><label>Depth <select id="function-depth" aria-label="Function graph depth"><option value="1">1 hop</option><option value="2">2 hops</option></select></label></div>
-            <div class="function-graph-tools"><label><input id="function-references" type="checkbox" checked> Include function references</label><div><button id="function-back" disabled>Back</button><button id="function-zoom-in" aria-label="Zoom in function graph">+</button><button id="function-zoom-out" aria-label="Zoom out function graph">−</button><button id="function-reset">Reset view</button></div></div>
+            <div class="function-toolbar"><div class="segmented" aria-label="Function connections"><button id="function-neighbors" aria-pressed="true">Neighborhood</button><button id="function-callers" aria-pressed="false">Trace impact</button><button id="function-dependencies" aria-pressed="false">Dependencies</button></div><label>Depth <select id="function-depth" aria-label="Function graph depth"><option value="1">1 hop</option><option value="2">2 hops</option><option value="4">4 hops</option><option value="8">8 hops</option></select></label></div>
+            <div class="function-evidence-controls"><label><input type="checkbox" id="function-fullstack" checked> Include API, dependency and data links</label><label><input type="checkbox" id="function-tests"> Include endpoint tests</label></div><div class="function-graph-tools"><label><input id="function-references" type="checkbox" checked> Include function references</label><div><button id="function-back" disabled>Back</button><button id="function-zoom-in" aria-label="Zoom in function graph">+</button><button id="function-zoom-out" aria-label="Zoom out function graph">−</button><button id="function-reset">Reset view</button></div></div>
             <div class="function-graph-surface"><svg id="function-graph" viewBox="0 0 900 500" role="group" aria-label="Interactive function connectivity graph"></svg><p class="function-graph-hint">Drag nodes or the background · scroll to zoom · select a node to follow it</p></div>
-            <div class="function-legend"><span class="caller-key">● Caller</span><span class="dependency-key">● Dependency</span><span>Solid: call · Dashed: reference · Arrows point to the dependency</span></div><p id="function-map-count"></p>
+            <div id="function-diagnostic-context"></div><div class="function-legend"><span class="caller-key">● Caller</span><span class="dependency-key">● Dependency</span><span>Solid: call · Dashed: reference · Cyan: HTTP · Amber: injection · Green: data</span></div><p id="function-map-count"></p>
             <div id="function-summary" class="impact-stats"></div><div id="function-connections"></div><div id="function-evidence"></div><div id="function-unknown"></div>
             <details class="function-limits"><summary>How these connections are resolved</summary><div id="function-coverage"></div><p>Potential impact means a resolved call or reference path exists. It does not prove a change will break behavior, and missing edges do not prove it is safe to remove a function.</p></details>
           </div>
         </div>
+      </section>
+      <section id="view-diagnostics" role="tabpanel" aria-labelledby="tab-diagnostics" hidden>
+        <div class="panel-heading"><div><span class="eyebrow">TRACE ACROSS THE STACK</span><h2>From request to consequence.</h2><p>Find an endpoint, dependency or model. Follow the evidence before making a change.</p></div><button id="diagnostic-export">Export diagnostics</button></div>
+        <p id="diagnostic-empty" class="empty" hidden>This saved report predates diagnostic analysis. Rescan it to add supported API, dependency and data relationships.</p>
+        <div id="diagnostic-content"><div id="diagnostic-scope" class="diagnostic-scope"></div><div id="diagnostic-stats" class="impact-stats"></div><div id="diagnostic-starts" class="diagnostic-starts"></div>
+        <div class="diagnostic-search-row"><label>Find a connection<input id="diagnostic-search" type="search" placeholder="Route, function, model or field"></label><label>Show<select id="diagnostic-filter"><option value="endpoint">API routes</option><option value="dependency">Injected dependencies</option><option value="model">Database models</option><option value="field">Model fields</option><option value="request">Client requests</option><option value="all">All connections</option></select></label></div>
+        <p id="diagnostic-count"></p><div id="diagnostic-items"></div><button id="diagnostic-more" hidden>Show more connections</button>
+        <div class="panel-heading diagnostic-review-heading"><div><span class="eyebrow">REVIEW QUEUE</span><h2>Where the evidence needs attention.</h2><p id="diagnostic-finding-count"></p></div><label>Filter review items<select id="diagnostic-finding-filter"><option value="all">All review items</option><option value="http-unresolved">HTTP contracts</option><option value="dependency-unresolved">Injected dependencies</option><option value="data-unresolved">Data operations</option><option value="route-unresolved">Route registration</option><option value="conditional-route">Conditional routes</option><option value="router-unresolved">Unknown routers</option><option value="router-limit">Router expansion limits</option><option value="parser-gap">Parser gaps</option></select></label></div>
+        <div id="diagnostic-findings"></div><details class="diagnostic-limits"><summary>Supported analysis and limits</summary><div id="diagnostic-coverage"></div></details></div>
       </section>
       <section id="view-reading" role="tabpanel" aria-labelledby="tab-reading" hidden>
         <div class="panel-heading"><div><span class="eyebrow">START HERE</span><h2>A path into the project.</h2><p>A suggested reading order based on files and imports, ready for your judgment.</p></div></div>
@@ -94,9 +104,11 @@
 </dialog>
 <script id="scan-core">/*__SCAN_CORE__*/</script>
 <script id="call-graph-core">/*__CALL_GRAPH__*/</script>
+<script id="diagnostic-core">/*__DIAGNOSTIC_CORE__*/</script>
 <script>/*__GITHUB_CLIENT__*/</script>
 <script>/*__GITHUB_UI__*/</script>
 <script id="atlas-data" type="application/json">/*__ATLAS_DATA__*/</script>
 <script>/*__FUNCTION_UI__*/</script>
+<script>/*__DIAGNOSTIC_UI__*/</script>
 <script>/*__ATLAS_JS__*/</script>
 </body></html>

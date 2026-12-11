@@ -28,6 +28,7 @@
     for (const n of a.notices) if (!n || typeof n.file !== 'string' || typeof n.message !== 'string') fail();
     if (typeof a.excluded !== 'object' || Object.values(a.excluded).some(n=>!Number.isFinite(n))) fail();
     if(a.call_graph)RepomapCalls.validate(a.call_graph,ids);
+    if(a.diagnostics)RepomapDiagnostics.validate(a.diagnostics,ids,a.call_graph);
     return a;
   }
   function announce(message) { $('notice').textContent = message; $('notice').hidden = false; }
@@ -44,7 +45,7 @@
   }
   function install(value) {
     atlas = validate(value);
-    functionView.install(atlas);
+    functionView.install(atlas); diagnosticView.install(atlas);
     report = value.report || (value.atlas ? value : {atlas});
     byId = new Map(atlas.nodes.map(node => [node.id, node]));
     selected = atlas.entry_points[0]?.file || atlas.nodes[0]?.id || '';
@@ -85,7 +86,7 @@
   }
   function setView(view, focus = false) {
     activeView = view;
-    document.querySelector('.workbench').classList.toggle('function-mode',view==='functions');
+    document.querySelector('.workbench').classList.toggle('function-mode',['functions','diagnostics'].includes(view));
     document.querySelectorAll('[data-view]').forEach(tab => {
       const isActive = tab.dataset.view === view;
       tab.setAttribute('aria-selected', String(isActive)); tab.tabIndex = isActive ? 0 : -1;
@@ -93,6 +94,7 @@
       if (isActive && focus) tab.focus();
     });
     if(view==='functions')functionView.show();
+    if(view==='diagnostics')diagnosticView.show();
   }
   function renderGraph() {
     const includeLinks = $('show-links').checked;
@@ -198,6 +200,7 @@
     const lines=[`# ${r.name} — Repomap handoff`,'',`Source: ${r.url||'Local directory'}`,`Revision: ${r.revision||'Unversioned'}${r.dirty?' (modified)':''}`,`Directory: ${r.subdir||'root'}`,'','## Suggested reading path','',...atlas.reading_path.map((s,i)=>`${i+1}. ${s.file} — ${s.reason}`),'','## Selected change context','',`File: ${selected||'(none)'}`,'',...impact(selected).map(x=>`- ${x.path.join(' → ')} (${x.distance} hop${x.distance===1?'':'s'})`),'','Static dependency reachability only; not runtime impact or measured test coverage.','','## Notes',''];
     const entries=Object.entries(notes).filter(([path,note])=>byId.has(path)&&typeof note==='string'&&note.trim());
     if(activeView==='functions')lines.push(...functionView.handoff());
+    lines.push(...diagnosticView.handoff());
     lines.push(...entries.flatMap(([path,note])=>[`### ${path}`,'',note,'']));
     if(!entries.length)lines.push('No notes added.');
     const blob=new Blob([lines.join('\n')],{type:'text/markdown;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
@@ -221,8 +224,8 @@
     if(event.key==='/'){event.preventDefault();document.querySelector('.sidebar').classList.add('open');$('toggle-files').setAttribute('aria-expanded','true');$('search').focus();}
     if(event.target.matches('.graph-node')&&['Enter',' '].includes(event.key)){event.preventDefault();selectFile(event.target.dataset.file);}
     if(event.target.matches('[role=tab]')){
-      const views=['map','functions','reading','impact','details'],index=views.indexOf(activeView);
-      if(['ArrowRight','ArrowLeft','Home','End'].includes(event.key)){event.preventDefault();setView(event.key==='Home'?'map':event.key==='End'?'details':views[(index+(event.key==='ArrowRight'?1:4))%5],true);}
+      const views=['map','functions','diagnostics','reading','impact','details'],index=views.indexOf(activeView);
+      if(['ArrowRight','ArrowLeft','Home','End'].includes(event.key)){event.preventDefault();setView(event.key==='Home'?'map':event.key==='End'?'details':views[(index+(event.key==='ArrowRight'?1:5))%6],true);}
     }
   });
   $('search').addEventListener('input',renderFiles);$('role-filter').addEventListener('change',renderFiles);
@@ -248,12 +251,13 @@
     a.href=url;a.download=atlas.repository.name.replace(/[^a-z0-9-]/gi,'-')+'-repomap.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);announce('Saved the current map. Reopen it with Open report.');
   });
   const functionView=RepomapFunctions({onSelect:s=>selectFile(s.file,s.id),sourceURL});
+  const diagnosticView=RepomapDiagnosticUI({onTrace:id=>{setView('functions');functionView.selectDiagnostic(id);},sourceURL,announce});
   RepomapGitHubUI({install,announce});
   try{
     install(JSON.parse($('atlas-data').textContent));
     const params=new URLSearchParams(location.search),file=params.get('file'),id=params.get('function'),view=params.get('view');
     if(file&&byId.has(file))selectFile(file);
-    if(id&&atlas.call_graph?.symbols.some(s=>s.id===id))functionView.select(id,false);
-    if(['map','functions','reading','impact','details'].includes(view))setView(view);
+    if(id&&RepomapDiagnostics.merge(atlas).symbols.some(s=>s.id===id))functionView.selectDiagnostic(id,false);
+    if(['map','functions','diagnostics','reading','impact','details'].includes(view))setView(view);
   }catch(error){announce(error.message);}
 })();

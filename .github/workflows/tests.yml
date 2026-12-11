@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ['3.10', '3.13']
+        python-version: ['3.10', '3.13', '3.14']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,5 +20,5 @@ jobs:
           node-version: '22'
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest discover -s tests -v
-      - run: node --check web/atlas.js && node --check web/github-ui.js && node --check web/functions-ui.js
-      - run: node --test tests/test_scan_core.cjs tests/test_github_client.cjs tests/test_calls.cjs
+      - run: node --check web/atlas.js && node --check web/github-ui.js && node --check web/functions-ui.js && node --check web/diagnostic-core.js && node --check web/diagnostics-ui.js
+      - run: node --test tests/*.cjs
