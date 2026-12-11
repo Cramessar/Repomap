@@ -1,0 +1,92 @@
+"""Run pinned, source-checked acceptance against real repositories (no target execution)."""
+from __future__ import annotations
+import argparse
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from atlas import build_atlas, git_value, impact_of
+from atlas_view import build_html
+from symbol_graph import build_symbol_graph
+
+RELAY_SHA = 'd586f76d514086466fd0043f625c45857b29769b'
+FLASK_SHA = '49943b5a94413a530761350f04e896f76e8d620e'
+
+
+def require(condition, description):
+    if not condition: raise AssertionError(description)
+
+
+def check_relay(checkout: Path):
+    require(git_value(checkout,'rev-parse','HEAD')==RELAY_SHA, 'Relay commit must match the accepted snapshot')
+    root=checkout/'relay'
+    require('from \'./engine.js\'' in (root/'app.js').read_text().splitlines()[0], 'Independent source check: app imports engine on line 1')
+    require("from '../engine.js'" in (root/'tests/engine.test.mjs').read_text().splitlines()[2], 'Independent source check: test imports engine on line 3')
+    require('src="./app.js"' in (root/'index.html').read_text().splitlines()[16], 'Independent source check: HTML loads app on line 17')
+    a=build_atlas(root,'https://github.com/Cramessar/cramessar.github.io',RELAY_SHA,'relay')
+    expected={('index.html','app.js','loads',17),('index.html','styles.css','styles',10),('index.html','favicon.svg','loads',9),('app.js','engine.js','imports',1),('tests/engine.test.mjs','engine.js','imports',3),('README.md','docs/PRODUCTION_DESIGN.md','links',63)}
+    require({(e['source'],e['target'],e['kind'],e['line']) for e in a['edges']}==expected,'All six expected relationships and source lines match')
+    require(len(a['nodes'])==10 and not a['unresolved'],'Ten files, no unresolved local references')
+    require([s['file'] for s in a['reading_path']]==['README.md','index.html','app.js','engine.js','tests/engine.test.mjs'],'Reading path reaches UI, logic, and tests')
+    require({(i['file'],i['distance']) for i in impact_of(a,'engine.js')}=={('app.js',1),('tests/engine.test.mjs',1),('index.html',2)},'Engine impact reaches the two importers and HTML entry')
+    symbols=build_symbol_graph(root,a)['symbols']
+    approve=next(s for s in symbols if s['name']=='approve')
+    require(approve['defined_in']=='engine.js' and approve['line']==121 and approve['used_in']==['app.js','tests/engine.test.mjs'],'Approval symbol points to exact definition and named import sites')
+    require(all('/blob/'+RELAY_SHA+'/relay/' in n['url'] for n in a['nodes']),'Source permalinks include the exact revision and subdirectory')
+    a['repository']['name']='Relay'
+    return a, {'target':'Relay','revision':RELAY_SHA,'files':len(a['nodes']),'relationships':len(a['edges']),'unresolved':len(a['unresolved']),'checks':'passed','engine_dependents':3,'named_imported_symbols':len(symbols)}
+
+
+def check_flask(checkout: Path):
+    require(git_value(checkout,'rev-parse','HEAD')==FLASK_SHA,'Flask commit must match the accepted snapshot')
+    # Expectations were read from the pinned source, independently of the resolver.
+    checks=[('src/flask/__init__.py',2,'from .app import Flask'),
+            ('src/flask/app.py',43,'from .sansio.app import App'),
+            ('tests/test_basic.py',24,'import flask'),
+            ('examples/tutorial/flaskr/__init__.py',3,'from flask import Flask')]
+    for path,line,text in checks:
+        require(text in (checkout/path).read_text().splitlines()[line-1],f'Source check {path}:{line}')
+    a=build_atlas(checkout,'https://github.com/pallets/flask',FLASK_SHA)
+    edges={(e['source'],e['target'],e['line']) for e in a['edges']}
+    expected={('src/flask/__init__.py','src/flask/app.py',2),
+              ('src/flask/app.py','src/flask/sansio/app.py',43),
+              ('tests/test_basic.py','src/flask/__init__.py',24),
+              ('examples/tutorial/flaskr/__init__.py','src/flask/__init__.py',3)}
+    require(expected <= edges,'Public exports, relative modules, src-layout test imports, and example imports resolve')
+    require(not a['notices'],'All inventoried Python files parse')
+    require(a['unresolved'] and all(e['reason']=='dynamic-template' for e in a['unresolved']),'Template URLs remain explicitly unresolved')
+    require(all('werkzeug' not in e['target'] for e in a['edges']),'External Werkzeug imports are not mapped to unrelated local symbols')
+    require(a['entry_points'][0]['file']=='src/flask/__init__.py','Primary package surface wins over tutorial entry candidates')
+    require(a['reading_path'][2]['file']=='src/flask/app.py','Reading path reaches the application implementation')
+    impacts=impact_of(a,'src/flask/app.py')
+    require(next(i['path'] for i in impacts if i['file']=='tests/test_basic.py')==['tests/test_basic.py','src/flask/__init__.py','src/flask/app.py'],'Test-to-package-to-implementation path is exact')
+    symbols=build_symbol_graph(checkout,a)['symbols']
+    flask=next(s for s in symbols if s['name']=='Flask' and s['defined_in']=='src/flask/app.py')
+    require(flask['line']==108 and 'src/flask/__init__.py' in flask['used_in'],'Flask class has the correct definition and import evidence')
+    require(all('/blob/'+FLASK_SHA+'/' in n['url'] for n in a['nodes']),'Source links pin the Flask snapshot')
+    a['repository']['name']='Flask'
+    roles={n['id']:n['role'] for n in a['nodes']}
+    return a, {'target':'Flask','revision':FLASK_SHA,'files':len(a['nodes']),'relationships':len(a['edges']),'unresolved':len(a['unresolved']),'checks':'passed','app_dependents':len(impacts),'reachable_test_files':sum(roles[i['file']]=='test' for i in impacts),'named_imported_symbols':len(symbols)}
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--relay',type=Path,required=True,help='Portfolio checkout at the pinned commit')
+    parser.add_argument('--flask',type=Path,help='Optional Flask checkout at the pinned commit; checked after Relay')
+    parser.add_argument('--output',type=Path,default=Path('/tmp/repomap-acceptance'))
+    args=parser.parse_args()
+    args.output.mkdir(parents=True,exist_ok=True)
+    cases=[('relay',check_relay,args.relay)]
+    if args.flask: cases.append(('flask',check_flask,args.flask))
+    results=[]
+    for name,check,checkout in cases:
+        atlas,result=check(checkout)
+        report={'repo_url':atlas['repository']['url'],'atlas':atlas}
+        (args.output/f'{name}.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
+        (args.output/f'{name}.html').write_text(build_html(report),encoding='utf-8')
+        results.append(result)
+        print(json.dumps(result,indent=2))
+    (args.output/'acceptance.json').write_text(json.dumps(results,indent=2),encoding='utf-8')
+
+if __name__=='__main__':main()

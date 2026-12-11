@@ -42,7 +42,7 @@ SKIP_DIRS = {
 
 def _safe_read(path: Path, max_bytes: int = 200_000) -> Optional[str]:
     try:
-        if path.stat().st_size > max_bytes:
+        if path.is_symlink() or path.stat().st_size > max_bytes:
             return None
         return path.read_text(errors="ignore")
     except Exception:
@@ -55,10 +55,10 @@ def _walk_source(repo_path: Path, exts: set[str]) -> list[Path]:
     """Walk repo, yield source files with given extensions, skipping junk dirs."""
     out = []
     for root, dirs, files in os.walk(repo_path):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.endswith(".egg-info")]
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.endswith(".egg-info") and not (Path(root) / d).is_symlink()]
         for f in files:
             p = Path(root) / f
-            if p.suffix in exts:
+            if p.suffix in exts and not p.is_symlink():
                 out.append(p)
     return out
 
@@ -219,7 +219,7 @@ def naming_consistency(repo_path: Path, scan_data: dict) -> dict:
     source_exts = {".py", ".js", ".ts", ".go", ".rb", ".java", ".rs"}
 
     for root, dirs, files in os.walk(repo_path):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.endswith(".egg-info")]
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.endswith(".egg-info") and not (Path(root) / d).is_symlink()]
         rp = Path(root)
 
         for d in dirs:
@@ -386,109 +386,21 @@ def _extract_js_imports(text: str) -> list[str]:
     return imports
 
 def flow_trace(repo_path: Path, scan_data: dict) -> dict:
-    """
-    Trace import/require chains from the top entry points.
-    Returns a graph: {file -> [imported_local_files]} up to depth 3.
-    Also surfaces the files that are imported most (high centrality).
-    Windows-safe: all paths normalised to forward slashes internally.
-    """
-    ep_conf = scan_data.get("analysis", {}).get("entry_point_confidence", {})
-    starts  = (ep_conf.get("primary") or ep_conf.get("secondary") or
-               scan_data.get("entry_points", []))[:3]
-
-    # Normalise entry point paths to forward slashes
-    starts = [p.replace("\\", "/") for p in starts]
-
-    # ── Build Python module index ──────────────────────────
-    # Keys: full dotted path, short stem, last-2 and last-3 dotted segments
-    # Values: Path objects (platform-native, used only for open())
-    py_module_index: dict[str, Path] = {}
-    for root, dirs, files in os.walk(repo_path):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
-        for f in files:
-            p = Path(root) / f
-            if p.suffix != ".py":
-                continue
-            # rel is always forward-slash, OS-independent
-            rel = p.relative_to(repo_path).as_posix()
-            mod_full = rel.removesuffix(".py").replace("/", ".")
-            py_module_index[mod_full] = p
-            py_module_index[Path(rel).stem] = p
-            parts = mod_full.split(".")
-            if len(parts) >= 2:
-                py_module_index[".".join(parts[-2:])] = p
-            if len(parts) >= 3:
-                py_module_index[".".join(parts[-3:])] = p
-
-    graph: dict[str, list[str]] = {}
-    import_counts: dict[str, int] = defaultdict(int)
-
-    def trace(rel_path: str, depth: int):
-        # rel_path is always forward-slash
-        rel_path = rel_path.replace("\\", "/")
-        if depth > 3 or rel_path in graph:
-            return
-        full = repo_path / rel_path
-        if not full.exists():
-            return
-        text = _safe_read(full) or ""
-        children: list[str] = []
-
-        if full.suffix == ".py":
-            # Derive this file's own package prefix for relative resolution
-            file_pkg = ".".join(rel_path.removesuffix(".py").split("/")[:-1])
-            for imp in _extract_py_imports(text):
-                imp = imp.strip()
-                parts = imp.split(".")
-                candidates = [
-                    imp,                          # exact: open_webui.routers.users
-                    ".".join(parts[:3]),          # first 3 segments
-                    ".".join(parts[:2]),          # first 2 segments
-                    parts[0],                     # top-level name
-                    f"{file_pkg}.{parts[0]}" if file_pkg else None,   # package-relative
-                    f"{file_pkg}.{imp}"        if file_pkg else None,
-                ]
-                for candidate in candidates:
-                    if candidate and candidate in py_module_index:
-                        child_p   = py_module_index[candidate]
-                        child_rel = child_p.relative_to(repo_path).as_posix()
-                        if child_rel != rel_path:
-                            children.append(child_rel)
-                            import_counts[child_rel] += 1
-                        break  # stop at first match per import
-
-        elif full.suffix in (".js", ".ts", ".tsx", ".jsx"):
-            for imp in _extract_js_imports(text):
-                if not imp.startswith("."):
-                    continue  # skip node_modules
-                base = (full.parent / imp).resolve()
-                for ext in ("", ".ts", ".js", ".tsx", ".jsx", "/index.ts", "/index.js"):
-                    candidate = Path(str(base) + ext)
-                    if candidate.exists():
-                        try:
-                            child_rel = candidate.relative_to(repo_path).as_posix()
-                            children.append(child_rel)
-                            import_counts[child_rel] += 1
-                        except ValueError:
-                            pass
-                        break
-
-        graph[rel_path] = sorted(set(children))
-        for child in graph[rel_path]:
-            trace(child, depth + 1)
-
-    for ep in starts:
-        trace(ep, 0)
-
-    central = sorted(import_counts.items(), key=lambda x: -x[1])[:10]
-
-    return {
-        "entry_points_traced": starts,
-        "graph": graph,
-        "node_count": len(graph),
-        "edge_count": sum(len(v) for v in graph.values()),
-        "most_imported": [{"file": f, "import_count": n} for f, n in central],
-    }
+    """File dependencies resolved by Atlas; includes all inventoried source files."""
+    from atlas import build_atlas, RUNTIME_KINDS
+    atlas = scan_data.get('atlas') or build_atlas(repo_path)
+    graph = {node['id']: set() for node in atlas['nodes']}
+    for edge in atlas['edges']:
+        if edge['kind'] in RUNTIME_KINDS:
+            graph[edge['source']].add(edge['target'])
+    counts = defaultdict(int)
+    for children in graph.values():
+        for child in children: counts[child] += 1
+    return {'entry_points_traced': [entry['file'] for entry in atlas['entry_points']],
+            'graph': {path: sorted(children) for path, children in graph.items()},
+            'node_count': len(graph), 'edge_count': sum(map(len, graph.values())),
+            'most_imported': [{'file': path, 'import_count': count} for path, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:10]],
+            'method': 'atlas-static-dependencies', 'is_runtime_call_graph': False}
 
 
 # ─────────────────────────────────────────────────────────────

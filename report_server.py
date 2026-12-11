@@ -27,6 +27,9 @@ from urllib.parse import urlparse
 # HTML TEMPLATE
 # ──────────────────────────────────────────────────────────────
 def _build_html(report: dict, symbols: Optional[dict]) -> str:
+    if report.get("atlas", {}).get("schema") == "repomap.atlas.v1":
+        from atlas_view import build_html
+        return build_html(report, symbols)
     repo_url  = report.get("repo_url", "Unknown")
     repo_name = repo_url.rstrip("/").split("/")[-1]
     score     = report.get("score", {})

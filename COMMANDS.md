@@ -1,5 +1,6 @@
-# repomap — Command Reference
+# Repomap Atlas — Command Reference
 
+> Atlas adds `atlas.py`, `atlas_view.py`, and the `web/` bundle.
 > **Files:** `repomap.py` · `analyzers.py` · `llm.py` · `symbol_graph.py` · `report_server.py`  
 > **Requires:** Python 3.10+, `git` on PATH, `click` (`pip install click`)
 
@@ -26,7 +27,7 @@
 python repomap.py <REPO_URL> [OPTIONS]
 ```
 
-`REPO_URL` is any public `https://github.com/...` URL. A shallow clone is made automatically and deleted when done.
+`REPO_URL` accepts a repository URL or an existing local directory. Remote scans use a temporary shallow clone; local scans never change the checkout. Atlas HTML is written by default.
 
 ---
 
@@ -37,13 +38,18 @@ python repomap.py <REPO_URL> [OPTIONS]
 | `-o`, `--output-dir PATH` | `.` (current dir) | Where to write the JSON and Markdown report files |
 | `--keep-clone` | off | Keep the cloned repo on disk after the run (saved to `<output-dir>/repo_clone/`) |
 | `--no-color` | off | Strip ANSI colour codes — useful when piping output to a log file or CI |
-| `--json-only` | off | Skip the terminal summary entirely; only write the `.json` and `.md` files |
+| `--json-only` | off | Skip the terminal summary; JSON, Markdown, and HTML files are still written |
+| `--subdir PATH` | root | Scan one directory within the checkout |
+| `--ref SHA` | default HEAD | Pin a full 40-character commit SHA for a remote scan |
+| `--source-url URL` | Git origin | Public GitHub provenance for a local checkout |
+| `--html` / `--no-html` | on | Write / suppress the standalone Atlas explorer |
 
 **Output files produced** (always, regardless of other flags):
 
 | File | Contents |
 |------|---------|
 | `repomap_<slug>.json` | Full machine-readable report — every field, all analysis results |
+| `repomap_<slug>.html` | Standalone offline Atlas explorer (unless `--no-html`) |
 | `repomap_<slug>.md` | Human-readable Markdown — paste into Notion, Confluence, or a PR |
 
 **Examples:**
@@ -62,7 +68,7 @@ python repomap.py https://github.com/helloflask/flask-examples --no-color --json
 
 ### Deep analysis flags
 
-Deep analysis runs automatically by default. It adds 9 analysis passes to the report:
+The retained legacy heuristic analysis runs automatically by default. Atlas is generated independently and remains available with `--no-analyze`. It adds 9 analysis passes to the report:
 
 | Pass name | What it produces |
 |-----------|-----------------|
@@ -74,7 +80,7 @@ Deep analysis runs automatically by default. It adds 9 analysis passes to the re
 | `parameter_tracking` | Inventories all env vars, config keys, and CLI flags; flags undocumented ones |
 | `dependency_impact` | Cross-references declared deps against source files to show usage breadth |
 | `hidden_complexity` | Scans for god files, dynamic dispatch, global state, hardcoded secrets, etc. |
-| `flow_trace` | Traces import chains from entry points; surfaces most-imported modules |
+| `flow_trace` | Uses Atlas resolved file dependencies; surfaces most-imported modules |
 
 | Flag | Default | What it does |
 |------|---------|-------------|
@@ -321,6 +327,7 @@ python repomap.py <url> --serve --no-open --port 7878
 | File | When created | Contents |
 |------|-------------|---------|
 | `repomap_<slug>.json` | Always | Full report: scan metadata, all analysis results, friction scores, LLM output |
+| `repomap_<slug>.html` | Standalone offline Atlas explorer (unless `--no-html`) |
 | `repomap_<slug>.md` | Always | Same data as a readable Markdown doc — good for sharing in PRs or wikis |
 | `repomap_<slug>_symbols.json` | `--symbols` | Full symbol graph: all cross-file symbols, definitions, consumers, call sites |
 | `repomap_<slug>_symbols.md` | `--symbols` | Readable symbol reference: top exporters, per-symbol sections with call-site tables |

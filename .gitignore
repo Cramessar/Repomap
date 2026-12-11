@@ -45,3 +45,7 @@ htmlcov/
 # Misc
 .env
 .env.local
+
+# Generated local scan outputs
+reports/
+.repomap/

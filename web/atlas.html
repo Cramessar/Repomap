@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark"><title>Repomap · Repository Atlas</title>
+<style>/*__ATLAS_CSS__*/</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to explorer</a>
+<header class="topbar">
+  <a class="brand" href="#" aria-label="Repomap home"><span class="brand-icon" aria-hidden="true">◈</span> repomap <span class="brand-edition">ATLAS</span></a>
+  <span class="top-note">Find your bearings. Follow the evidence.</span>
+  <div class="top-actions"><button id="load-report">Open report</button><button id="export-notes" class="button-primary">Export handoff</button></div>
+  <input id="report-file" type="file" accept=".json,application/json" hidden>
+</header>
+<div id="notice" class="notice" role="status" hidden></div>
+<div class="workspace">
+<aside class="sidebar" aria-label="Repository files">
+  <div class="side-header"><span class="eyebrow">WORKSPACE</span><button id="toggle-files" aria-expanded="false" aria-controls="file-panel">Files <span aria-hidden="true">⌄</span></button></div>
+  <div id="file-panel">
+    <div class="repo-label"><span class="repo-mark" aria-hidden="true">⌘</span><div><strong id="side-name"></strong><small id="side-revision"></small></div></div>
+    <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Find a file…" aria-label="Find a file"><kbd>/</kbd></label>
+    <label class="filter-label" for="role-filter">Show</label><select id="role-filter"><option value="all">All files</option><option value="source">Source</option><option value="test">Tests</option><option value="docs">Documentation</option><option value="config">Configuration</option><option value="asset">Assets</option></select>
+    <div class="list-heading"><span>FILE EXPLORER</span><span id="file-count"></span></div>
+    <div id="files" class="file-list"></div>
+    <div class="side-bottom"><span class="status-dot"></span><div><strong>Local by design</strong><p>No target code is executed. No AI required.</p></div></div>
+  </div>
+</aside>
+<main id="main" tabindex="-1">
+  <div class="repo-heading"><div><div class="eyebrow">REPOSITORY ATLAS</div><h1 id="repo-name"></h1><p class="subtitle">Understand the structure. Make your next change with context.</p></div><a id="repo-link" class="source-link" target="_blank" rel="noopener noreferrer">View repository</a></div>
+  <div class="stats" id="stats"></div>
+  <div class="tabbar" role="tablist" aria-label="Explorer views">
+    <button role="tab" id="tab-map" aria-controls="view-map" aria-selected="true" data-view="map">◈ <span>Explore</span></button>
+    <button role="tab" id="tab-reading" aria-controls="view-reading" aria-selected="false" tabindex="-1" data-view="reading">↳ <span>Reading path</span></button>
+    <button role="tab" id="tab-impact" aria-controls="view-impact" aria-selected="false" tabindex="-1" data-view="impact">◎ <span>Change impact</span></button>
+    <button role="tab" id="tab-details" aria-controls="view-details" aria-selected="false" tabindex="-1" data-view="details">≡ <span>Scan details</span></button>
+  </div>
+  <div class="workbench">
+    <div class="views">
+      <section id="view-map" role="tabpanel" aria-labelledby="tab-map">
+        <div class="panel-heading"><div><h2>Architecture, with receipts.</h2><p>Follow an arrow to see the file it depends on.</p></div><div class="segmented" aria-label="Map scope"><button id="scope-overview" aria-pressed="true">Overview</button><button id="scope-focus" aria-pressed="false">Focus file</button></div></div>
+        <div class="map-controls"><label><input type="checkbox" id="show-links"> Include documentation links</label><span id="map-count"></span></div>
+        <div class="graph-scroll"><svg id="graph" aria-label="Interactive file dependency map" role="group"></svg></div>
+        <div class="map-footer"><div class="legend"><span class="role-source">● Source</span><span class="role-test">● Test</span><span class="role-docs">● Docs</span><span class="role-config">● Config</span><span class="role-asset">● Asset</span></div><span>Arrow = references → dependency</span></div>
+        <div class="evidence-header"><h3>Connection evidence</h3><span id="evidence-count"></span></div>
+        <div id="evidence"></div>
+      </section>
+      <section id="view-reading" role="tabpanel" aria-labelledby="tab-reading" hidden>
+        <div class="panel-heading"><div><span class="eyebrow">START HERE</span><h2>A path into the project.</h2><p>A suggested reading order based on files and imports, ready for your judgment.</p></div></div>
+        <div id="reading-path"></div><div class="callout"><span aria-hidden="true">↗</span><p>Use this as a starting point. Filenames and imports suggest a route; they do not establish runtime behavior or architectural intent.</p></div>
+      </section>
+      <section id="view-impact" role="tabpanel" aria-labelledby="tab-impact" hidden>
+        <div class="panel-heading"><div><span class="eyebrow">BEFORE YOU CHANGE IT</span><h2>What connects back?</h2><p>Trace direct and transitive dependents of the selected file.</p></div></div>
+        <label class="impact-label" for="impact-target">If I change…</label><select id="impact-target"></select>
+        <div id="impact-summary" class="impact-stats"></div><div id="impact-list"></div>
+        <div class="callout"><span aria-hidden="true">◎</span><p>These are potential review targets from static dependencies. Reachable test files are navigation clues, not measured coverage. Documentation links are excluded.</p></div>
+      </section>
+      <section id="view-details" role="tabpanel" aria-labelledby="tab-details" hidden>
+        <div class="panel-heading"><div><span class="eyebrow">KNOW WHAT YOU ARE SEEING</span><h2>The scan, explained.</h2><p>Provenance, resolver limits, and relationships that need a closer look.</p></div></div><div id="scan-details"></div>
+      </section>
+    </div>
+    <aside class="inspector" aria-label="Selected file details"><div class="inspector-label"><span class="eyebrow">FILE INTELLIGENCE</span><span aria-hidden="true">⌁</span></div><div id="inspector"></div><div id="note-section"><label for="file-note">Your handoff note</label><textarea id="file-note" rows="4" placeholder="What should the next person know?"></textarea><small id="note-status">Notes stay in this browser. Export to share.</small></div></aside>
+  </div>
+  <footer class="page-footer"><span>REPOMAP / Built for the next person in the codebase.</span><span id="scan-stamp"></span></footer>
+</main>
+</div>
+<script id="atlas-data" type="application/json">/*__ATLAS_DATA__*/</script>
+<script>/*__ATLAS_JS__*/</script>
+</body></html>
