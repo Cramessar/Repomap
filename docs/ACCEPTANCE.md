@@ -92,7 +92,7 @@ On December 11, 2026, the actual browser flow searched for `https://github.com/l
 
 A live keyword search for `larpcity` returned six GitHub results. Cancelling an in-progress scan preserved the current map. A non-GitHub URL was rejected. The generated map was downloaded through Save map and reopened through Open report, preserving the live 546/5,952/11 counts. Shader include evidence linked to the live commit at lines 23 and 46.
 
-Automated coverage now includes 32 Python tests and 30 Node tests: the shared native resolver, explicit path attributes, workspace aliases, root-package tests, ambiguity, comments/raw strings/lifetimes, quoted includes, public input validation, immutable downloads, size limits, binary exclusions, rate limits, cancellation, failed-download handling, and the function-resolution cases below.
+The earlier acceptance included 32 Python tests and 30 Node tests: the shared native resolver, explicit path attributes, workspace aliases, root-package tests, ambiguity, comments/raw strings/lifetimes, quoted includes, public input validation, immutable downloads, size limits, binary exclusions, rate limits, cancellation, failed-download handling, and the function-resolution cases below.
 
 The search dialog was checked in a 390 px frame (375 px content area); both the page and dialog had equal client and scroll widths, with no horizontal overflow.
 
@@ -117,7 +117,7 @@ A fresh live LARP scan also built function evidence in its browser worker. Its n
 Function regressions check scoped imports, type-specific methods with identical names, ambiguous cfg definitions, lexical shadowing, callback/reference distinctions, recursion, source ranges, Rust lifetimes/return types, nested functions, JS arrow receiver scope, Python class namespaces and rebound receivers, and malformed graph rejection. These checks do not establish complete compiler coverage or prove a proposed removal safe. Unresolved call counts and bounded samples remain visible in the function inspector.
 
 
-## Full-stack audit acceptance
+## Initial full-stack audit (historical, Python 3.12)
 
 The [full-stack audit](FULLSTACK_AUDIT.md) records the pinned source, before/after metrics, exact call sites, remaining gaps, and reproduction commands. Its independent checks pass: 226 files, 381 file relationships, 731 functions/methods, 1,025 call/reference sites, and all 23 generated SDK methods. The authorization file's Python 3.14 syntax produces an explicit parser notice on the Python 3.12 audit host. HTTP, dependency injection, model/table impact, and endpoint-test relationships remain outside the automatic graph.
 
@@ -128,3 +128,17 @@ A fresh Search GitHub scan downloaded all 226 eligible files (0.7 MB) at the sam
 New regressions cover nested Python project isolation and root fallback, TypeScript alias assets, generic static methods, semicolonless imports, barrel cycles/ambiguity, type-only imports, instance-method exclusions, JSONC numeric values, malformed or inherited configs, and actionable Python parse failures.
 
 The full-stack audit and its function deep link also passed a 390px mobile-frame check (375px content width): document scroll width matched client width, the function index stacked above the graph, and impact controls remained usable. No application console errors were observed.
+
+## Full-stack diagnostic acceptance
+
+The current diagnostic acceptance uses Python 3.14.10 on the same pinned target. It passes independently sourced assertions for SDK → request → mounted route → permission dependency → Annotated identity provider → User model, plus a field read, staged CRUD write and typed TestClient request. The permission helper reaches exactly six specified protected routes, six generated client requests and the React admin screen. HTTP evidence remains outside ordinary call edges.
+
+Measured: 226 files, 385 file relationships, 734 functions/methods, 1,027 call/reference sites, 23/23 generated requests connected, 40 injection sites, two models, 14 fields, 25 model reads, 20 staged writes, 108 field reads, two field assignments and 53 endpoint test sites. No eligible Python file has a parse gap. Two review items disclose the implicit external form provider and conditional private route. These are source checks; the target and its tests were not executed.
+
+Diagnostic regressions cover conflicting applications/routes, same-router ordering, dynamic paths, inherited fields, annotated providers, rebound receivers, conditional registration, mount cycles, request overrides, strict path converters, same-line test sites, generic client calls, shadowed globals, unrelated get methods, graph filters/cycles and malformed saved data. Existing Relay, Flask and LARP checks remain required.
+
+```bash
+python3.14 scripts/fullstack_acceptance.py --repo ../fullstack-acceptance --output ../acceptance-reports
+```
+
+Desktop and 390px mobile-frame diagnostics passed UI checks (375px content width, no page overflow). Guard impact, model-field search, review filters, endpoint-test toggles and audit deep links worked. Diagnostic Markdown and saved-map downloads completed, and reopening the downloaded map retained 23 routes, 23 linked requests and both models. A fresh 226-file public GitHub scan built the browser worker graph with all 23 client requests and explicit server-parser limits. No application console errors were observed. The current regression suite contains 47 Python tests and 37 Node tests.

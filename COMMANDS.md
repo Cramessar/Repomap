@@ -348,3 +348,15 @@ python repomap.py <url> --serve --no-open --port 7878
 | `FIREWORKS_API_KEY` | `--llm` auto-detect | Fireworks AI key (openai-compat) |
 | `OLLAMA_HOST` | `--llm` auto-detect | Custom Ollama host (default: `http://localhost:11434`) |
 | `REPOMAP_LLM_API_KEY` | `--llm-api-key` | Override key for any provider via env instead of flag |
+
+## Source diagnostics
+
+Use the target project's Python version (3.14 for this pinned example) and Node 18+:
+
+```bash
+python3.14 -m pip install -r requirements.txt
+python3.14 repomap.py https://github.com/fastapi/full-stack-fastapi-template \
+  --ref a79cf1cd4c4b3884b24a9361844726736ae423fb --no-analyze -o ../fullstack-reports
+```
+
+Open the generated HTML, or use **Open report** in Atlas to load its JSON. Diagnostics are automatic, including with `--no-analyze` (which skips legacy heuristic passes). The CLI does not execute target code or install target dependencies. Browser GitHub scans index client request evidence; FastAPI/SQLModel diagnostics require a CLI report. Unknown syntax is disclosed with parser-version information.
