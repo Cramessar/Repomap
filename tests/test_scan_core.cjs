@@ -42,3 +42,27 @@ test('Browser Python coverage is explicitly limited and report retains provenanc
  const r=core.buildAtlas(files({'main.py':'from app import foo','app.py':'def foo(): pass'}),{name:'test/demo',url:'https://github.com/test/demo',revision:'a'.repeat(40)});
  assert.equal(r.edges.length,0);assert.match(r.notices[0].message,/Python/);assert.match(r.nodes[0].url,/blob\/a{40}/);
 });
+test('tsconfig paths respect project boundaries, missing targets, ambiguity and JSON comments',()=>{
+ const files=Object.entries({'one/tsconfig.json':'{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}',
+ 'two/tsconfig.json':'{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}',
+ 'one/src/ui.ts':'import {a} from "@/data"; import b from "@/missing";', 'one/src/data.ts':'',
+ 'two/src/ui.ts':'import {a} from "@/data";', 'two/src/data.ts':'','two/src/data.js':''}).map(([path,text])=>({path,text}));
+ const r=core.jsRelations(files);
+ assert.equal(r.edges.length,1);assert.equal(r.edges[0].target,'one/src/data.ts');
+ assert.ok(r.unresolved.some(e=>e.specifier==='@/missing'&&e.reason==='unresolved-local'));
+ assert.ok(r.unresolved.some(e=>e.source==='two/src/ui.ts'&&e.reason==='ambiguous-local'));
+ assert.equal(r.external_imports.length,0);
+});
+test('JSONC paths keep numeric options and strings; unsupported nested configs do not borrow parent aliases',()=>{
+ const input=files({'tsconfig.json':'{"compilerOptions":{"paths":{"@/*":["src/*"]}}}',
+ 'src/data.ts':'','good/tsconfig.json':'{/* comment */ "watchOptions":{"fallbackPolling":"dynamicPriority","interval":250},"compilerOptions":{"baseUrl":".","paths":{"@/*":["src/*"],},},}',
+ 'good/src/ui.ts':'import {data} from "@/data"','good/src/data.ts':'',
+ 'inherited/tsconfig.json':'{"extends":"../tsconfig.json","compilerOptions":{"paths":{"@/*":["src/*"]}}}',
+ 'inherited/src/ui.ts':'import {data} from "@/data"','inherited/src/data.ts':'',
+ 'broken/tsconfig.json':'{invalid json','broken/src/ui.ts':'import {data} from "@/data"'});
+ const r=core.jsRelations(input);
+ assert.deepEqual(r.edges.map(e=>e.target),['good/src/data.ts']);
+ assert.ok(r.unresolved.some(e=>e.source==='inherited/src/ui.ts'&&e.reason==='unsupported-config-inheritance'));
+ assert.ok(r.notices.some(n=>n.file==='broken/tsconfig.json'));
+ assert.ok(r.external_imports.some(e=>e.source==='broken/src/ui.ts'));
+});

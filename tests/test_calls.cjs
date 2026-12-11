@@ -36,10 +36,11 @@ test('JS: named import aliases, arrow functions, class methods and callbacks ret
  assert.ok(has(g,get(g,'app.js','Screen.render'),get(g,'app.js','Screen.refresh')));
  assert.ok(g.edges.some(e=>g.symbols.find(s=>s.id===e.source).kind==='callback'&&e.target===get(g,'engine.js','getAccounts').id));
 });
-test('JS: shadowing, unrelated names, dynamic receivers and reexports are not guessed',()=>{
+test('JS: shadowing and dynamic receivers stay unknown while explicit named reexports follow their origin',()=>{
  const g=scan({'a.js':'export function check(){}\nfunction parameter(check){check();}\nconst arrow = check => check();\nfunction unknown(x){x.check();}',
  'b.js':'export function check(){}\nexport {check as other} from "./a.js";','c.js':'import {other} from "./b.js"; function caller(){other();}'});
- assert.equal(g.edges.filter(e=>e.kind==='call').length,0);assert.ok(g.unresolved.length>=4);
+ assert.equal(g.edges.filter(e=>e.kind==='call').length,1);assert.ok(g.unresolved.length>=3);
+ assert.ok(has(g,get(g,'c.js','caller'),get(g,'a.js','check')));
 });
 test('Recursion and exact line evidence survive serialization',()=>{
  const g=scan({'a.js':'function check(n){\n if(n) return check(n-1);\n}'}),s=get(g,'a.js','check');
@@ -68,4 +69,22 @@ test('Nested functions retain local bindings and do not acquire an enclosing cla
 test('A one-token arrow expression retains its function reference',()=>{
  const g=scan({'a.js':'function check(){} const getCheck = () => check;'});
  assert.ok(has(g,get(g,'a.js','getCheck'),get(g,'a.js','check'),'reference'));
+});
+test('TypeScript aliases, barrel exports, generic static methods and semicolonless imports retain exact call sites',()=>{
+ const g=scan({'frontend/tsconfig.json':'{ /* comment */ "compilerOptions":{"paths":{"@/*":["./src/*"],},},}',
+ 'frontend/src/page.tsx':'import {UsersService as Users} from "@/client"\nimport {other} from "./other"\nfunction list(){return Users.readUsers<boolean>();}\nfunction another(){other();}',
+ 'frontend/src/other.ts':'export function other(){}',
+ 'frontend/src/client/index.ts':'export {UsersService} from "./sdk.gen"',
+ 'frontend/src/client/sdk.gen.ts':'export class UsersService { public static readUsers<T extends boolean = true>(options?: Options<T>) { return fetch("/users"); } }'});
+ assert.ok(has(g,get(g,'frontend/src/page.tsx','list'),get(g,'frontend/src/client/sdk.gen.ts','UsersService.readUsers')));
+ assert.ok(has(g,get(g,'frontend/src/page.tsx','another'),get(g,'frontend/src/other.ts','other')));
+ assert.equal(g.edges.find(e=>e.source===get(g,'frontend/src/page.tsx','list').id&&e.kind==='call').line,3);
+});
+test('Barrel cycles, ambiguous star exports, type-only imports and instance methods cannot become guessed static calls',()=>{
+ const g=scan({'page.ts':'import {check} from "./barrel"; import {Thing} from "./thing"; import type {hidden} from "./a"; function run(){check(); Thing.instance(); hidden();}',
+ 'barrel.ts':'export * from "./a"; export * from "./b"; export * from "./loop";',
+ 'loop.ts':'export * from "./barrel";', 'a.ts':'export function check(){} export function hidden(){}','b.ts':'export function check(){}',
+ 'thing.ts':'export class Thing {instance(){}}'});
+ assert.ok(!g.edges.some(e=>e.source===get(g,'page.ts','run').id));
+ assert.ok(g.unresolved.some(e=>e.reason==='ambiguous-target'));
 });

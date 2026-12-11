@@ -84,8 +84,8 @@ Atlas skips common generated/dependency directories, symlinks, binary or oversiz
 
 | Source | Evidence | Important boundary |
 | --- | --- | --- |
-| Python | AST imports resolved against exact local module paths, relative imports, and `src/` layouts | Includes conditional/type-checking imports; does not infer runtime dispatch or arbitrary `sys.path` changes |
-| JS / TS | Lexed static imports, literal `import()`, `require()`, and reexports; `.mjs` / `.cjs` included | No computed imports, bundler aliases, package exports resolution, or full JS/TS grammar |
+| Python | AST imports resolved against exact local module paths, relative imports, `src/` layouts, and nested `pyproject.toml` / `setup.cfg` project roots | Includes conditional/type-checking imports; syntax support follows the running Python version; no runtime dispatch or arbitrary `sys.path` changes |
+| JS / TS | Lexed static imports, literal `import()`, `require()`, reexports, and literal nearest `tsconfig` / `jsconfig` paths; `.mjs` / `.cjs` included | Alias resolution requires Node in CLI scans. No config inheritance, computed imports, package exports resolution, or full JS/TS grammar |
 | HTML | Local script, stylesheet, icon, and anchor references | Template-generated URLs remain unresolved |
 | CSS / Markdown | CSS imports and inline Markdown links | Pattern-based, intentionally limited |
 | Rust | Cargo local path dependencies, `mod` declarations, `#[path]`, and qualified module prefixes | Lexical analysis; includes conditional branches, no macro expansion, cfg evaluation, reexport origin tracing, or external crate resolution. Cargo parsing covers common inline dependencies, not every TOML form |
@@ -103,24 +103,27 @@ Function evidence is stored separately in `atlas.call_graph`; imports alone neve
 | Language | Resolved function evidence | Boundaries |
 | --- | --- | --- |
 | Rust | Direct scoped paths, local `use` aliases, inherent `Self`/`self` calls, and simple explicitly typed receivers | No inferred receiver types, trait dispatch, macro expansion, cfg evaluation, or reexport tracing |
-| JS / TS | Lexical functions, arrows, callbacks, class methods, direct named/namespace ES imports, and class `this` calls | No inferred object types, reexport chains, dynamic dispatch, or full TypeScript grammar |
+| JS / TS | Lexical functions, arrows, callbacks, generic class methods, direct named/namespace ES imports, unambiguous named/star reexports, and class `this` calls | Exported static methods resolve through class imports; no inferred object types, dynamic dispatch, or full TypeScript grammar |
 | Python (CLI) | AST functions/methods, nested lexical bindings, direct imports, and local `self`/`cls` methods | No inheritance resolution, decorators, lambda bodies, or inferred receiver types |
 
-Unresolved calls never become guessed impact edges. Reports keep per-function unresolved counts and bounded samples (Rust/JS: five distinct expressions per function, up to 50,000 samples; Python: up to 20,000 sites). Same-name samples elsewhere are search leads only. Absence of callers does **not** establish safe removal. Other languages retain their file-level view. Older Atlas reports remain usable and explain when function data is unavailable.
+Unresolved calls never become guessed impact edges. Reports keep per-function unresolved counts and bounded samples (Rust/JS: five distinct expressions per function, up to 50,000 samples; Python: up to 20,000 sites). Same-name samples elsewhere are search leads only. Absence of callers does **not** establish safe removal. HTTP routing, dependency injection, model/table usage, and endpoint-test reachability are not ordinary call edges. Parser gaps are shown in the function workspace. Other languages retain their file-level view. Older Atlas reports remain usable and explain when function data is unavailable.
 
 ## Real-repository acceptance
 
-Validated in sequence against three commit-pinned public snapshots:
+Validated in sequence against four commit-pinned public snapshots:
 
 | Project | Readable files | Resolved relationships | Unresolved local references |
 | --- | ---: | ---: | ---: |
 | Relay, inside the portfolio | 10 | 6 | 0 |
-| Pallets Flask | 223 | 299 | 11 template-generated URLs |
+| Pallets Flask | 223 | 308 | 11 template-generated URLs |
 | LARP | 546 | 5,945 | 11 (including two excluded Rust module targets) |
+| Full Stack FastAPI | 226 | 381 | 15; plus one Python 3.14 syntax gap on the Python 3.12 audit host |
 
-For Relay, changing `engine.js` reaches the UI, its `.mjs` tests, and the HTML entry. For Flask, `app.py` has 68 reachable dependents, including 39 test files. These counts describe static dependency reachability, not a claim that all behavior or tests were executed.
+For Relay, changing `engine.js` reaches the UI, its `.mjs` tests, and the HTML entry. For Flask, `app.py` has 74 reachable dependents, including 44 test files. Nested Python project roots recovered imports in its example applications. These counts describe static dependency reachability, not a claim that all behavior or tests were executed.
 
-[Acceptance evidence and reproduction](docs/ACCEPTANCE.md) · [Commands](COMMANDS.md) · [Architecture](docs/ARCHITECTURE.md)
+The **Full stack** example and **Visibility audit** follow the account flow through React, a generated TypeScript SDK, FastAPI, and SQLModel/PostgreSQL. Against the same pinned source, resolver fixes increased file relationships from **103 to 381**, call/reference sites from **688 to 1,025**, and generated SDK methods from **0 to 23**. All 203 frontend alias imports and 60 backend `app` imports previously classified as external now resolve locally. The audit links to the exact evidence and explains the remaining HTTP, authorization, data-model, parser-version, and browser-Python gaps. It does not claim complete full-stack visibility.
+
+[Full-stack audit and next steps](docs/FULLSTACK_AUDIT.md) · [Acceptance evidence and reproduction](docs/ACCEPTANCE.md) · [Commands](COMMANDS.md) · [Architecture](docs/ARCHITECTURE.md)
 
 ```bash
 python -m unittest discover -s tests -v

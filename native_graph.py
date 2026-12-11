@@ -10,7 +10,8 @@ NATIVE_SUFFIXES = {'.rs', '.hlsl', '.hlsli', '.c', '.h', '.cpp', '.cc', '.hpp'}
 
 def native_relations(texts: dict[str, str]) -> dict:
     empty = {'edges': [], 'unresolved': [], 'external_imports': [], 'notices': [], 'symbols': {}, 'entry_points': []}
-    relevant = {p:t for p,t in texts.items() if Path(p).suffix in NATIVE_SUFFIXES | JS_SUFFIXES or Path(p).name == 'Cargo.toml'}
+    # Retain every inventoried path so JS aliases can resolve assets and JSON too.
+    relevant = {p:t if Path(p).suffix in NATIVE_SUFFIXES | JS_SUFFIXES or Path(p).name in {'Cargo.toml','tsconfig.json','jsconfig.json'} else '' for p,t in texts.items()}
     if not any(Path(p).suffix in NATIVE_SUFFIXES | JS_SUFFIXES for p in relevant):
         return empty
     node = shutil.which('node')

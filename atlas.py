@@ -9,6 +9,7 @@ import os
 import posixpath
 import re
 import subprocess
+import sys
 from collections import defaultdict, deque
 from datetime import datetime, timezone
 from html.parser import HTMLParser
@@ -192,6 +193,8 @@ def build_atlas(root: Path, repo_url: str = "", revision: str = "", source_prefi
     nodes.sort(key=lambda x:x["id"])
     by_id = {n["id"]:n for n in nodes}
     modules = defaultdict(set)
+    project_dirs=sorted({posixpath.dirname(path) for path in texts if Path(path).name in {'pyproject.toml','setup.cfg'}},key=len,reverse=True)
+    project_modules=defaultdict(lambda:defaultdict(set))
     for n in nodes:
         path = n["id"]
         if Path(path).suffix not in {".py", ".pyi"}: continue
@@ -199,6 +202,19 @@ def build_atlas(root: Path, repo_url: str = "", revision: str = "", source_prefi
         if mod.endswith(".__init__"): mod = mod[:-9]
         modules[mod].add(path)
         if mod.startswith("src."): modules[mod[4:]].add(path)
+        project=next((directory for directory in project_dirs if not directory or path.startswith(directory+'/')),None)
+        if project is not None:
+            local_path=path[len(project)+1:] if project else path
+            local_mod=local_path.rsplit('.',1)[0].replace('/','.')
+            if local_mod.endswith('.__init__'):local_mod=local_mod[:-9]
+            project_modules[project][local_mod].add(path)
+            if local_mod.startswith('src.'):project_modules[project][local_mod[4:]].add(path)
+
+    def python_candidates(source,module,relative=False):
+        if not relative:
+            project=next((directory for directory in project_dirs if not directory or source.startswith(directory+'/')),None)
+            if project is not None and module in project_modules[project]:return project_modules[project][module]
+        return modules.get(module,set())
 
     python_trees, syntax_errors, declared = {}, {}, defaultdict(set)
     for path, text in texts.items():
@@ -206,7 +222,7 @@ def build_atlas(root: Path, repo_url: str = "", revision: str = "", source_prefi
         try:
             tree = python_trees[path] = ast.parse(text, filename=path)
         except SyntaxError as error:
-            syntax_errors[path] = error.lineno
+            syntax_errors[path] = (error.lineno,error.msg)
             continue
         for statement in tree.body:
             if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -243,7 +259,8 @@ def build_atlas(root: Path, repo_url: str = "", revision: str = "", source_prefi
         if suffix in {".py", ".pyi"}:
             tree = python_trees.get(rel)
             if tree is None:
-                notices.append({'file':rel,'line':syntax_errors.get(rel),'message':'Python syntax could not be parsed; relationships in this file are unavailable.'})
+                lineno,message=syntax_errors.get(rel,(1,'Unsupported syntax'))
+                notices.append({'file':rel,'line':lineno,'message':f'Python {sys.version_info.major}.{sys.version_info.minor} could not parse this file: {message}. Functions and relationships in this file are unavailable. Rescan with the Python version required by the project.'})
                 continue
             for item in tree.body:
                 if isinstance(item,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef)):
@@ -256,7 +273,7 @@ def build_atlas(root: Path, repo_url: str = "", revision: str = "", source_prefi
                 if isinstance(item,ast.Import):
                     for alias in item.names:
                         ref={"specifier":alias.name,"kind":"imports","line":item.lineno,"bindings":[{"name":"*","local":alias.asname or alias.name.split('.')[0]}],"method":"python-ast"}
-                        candidates=sorted(modules.get(alias.name,set()))
+                        candidates=sorted(python_candidates(rel,alias.name))
                         if candidates:resolve_ref(rel,ref,candidates)
                         else:external.append({"source":rel,**ref})
                 else:
@@ -271,12 +288,12 @@ def build_atlas(root: Path, repo_url: str = "", revision: str = "", source_prefi
                     for alias in item.names:
                         child=f"{module}.{alias.name}" if module else alias.name
                         # An explicitly declared package attribute wins over a same-named submodule.
-                        has_attribute = any(alias.name in declared[path] for path in modules.get(module, set()))
-                        target = child if child in modules and not has_attribute else module
+                        has_attribute = any(alias.name in declared[path] for path in python_candidates(rel,module,bool(item.level)))
+                        target = child if python_candidates(rel,child,bool(item.level)) and not has_attribute else module
                         groups[target].append({"name":"*" if target==child else alias.name,"local":alias.asname or alias.name})
                     for target,bindings in groups.items():
                         ref={"specifier":'.'*item.level+(item.module or ""),"kind":"imports","line":item.lineno,"bindings":bindings,"method":"python-ast"}
-                        candidates=sorted(modules.get(target,set()))
+                        candidates=sorted(python_candidates(rel,target,bool(item.level)))
                         if candidates or item.level:resolve_ref(rel,ref,candidates)
                         else:external.append({"source":rel,**ref})
         elif suffix in JS_EXTS:
@@ -301,6 +318,14 @@ def build_atlas(root: Path, repo_url: str = "", revision: str = "", source_prefi
                     resolve_ref(rel,ref,local(rel,spec))
 
     native = native_relations(texts)
+    if 'javascript' in native:
+        javascript=native['javascript']
+        for e in javascript['edges']:e['id']=f"{e['source']}:{e['line']}:{e['kind']}:{e['target']}"
+        edges=[e for e in edges if Path(e['source']).suffix not in JS_EXTS]+javascript['edges']
+        unresolved=[e for e in unresolved if Path(e['source']).suffix not in JS_EXTS]+javascript['unresolved']
+        external=[e for e in external if Path(e['source']).suffix not in JS_EXTS]+javascript['external_imports']
+        notices.extend(javascript['notices'])
+        for path,symbols in javascript['symbols'].items():by_id[path]['symbols']=symbols
     for e in native['edges']:
         e['id'] = f"{e['source']}:{e['line']}:{e['kind']}:{e['target']}"
     edges.extend(native['edges'])
@@ -372,7 +397,7 @@ def build_atlas(root: Path, repo_url: str = "", revision: str = "", source_prefi
     for n in nodes:
         path='/'.join(x for x in (prefix,n['id']) if x)
         n['url']=canonical+'/blob/'+commit+'/'+quote(path,safe='/') if source_links else ''
-    return {'call_graph':calls,'schema':SCHEMA,'generated_at':datetime.now(timezone.utc).isoformat(),'repository':{'name':root.name,'url':canonical,'revision':commit,'subdir':prefix,'dirty':dirty,'source_links':source_links},'nodes':nodes,'edges':edges,'entry_points':entry[:12],'reading_path':reading,'unresolved':unresolved,'external_imports':external,'notices':notices,'excluded':dict(excluded),'stats':{'files':len(nodes),'relationships':len(edges),'source_files':sum(n['role']=='source' for n in nodes),'test_files':sum(n['role']=='test' for n in nodes),'unresolved':len(unresolved)},'limits':{'max_files':max_files,'max_bytes':max_bytes,'python':'AST imports resolved against local module paths, including relative and src-layout imports. This is not runtime dispatch analysis.','javascript':'Lexical static imports, literal dynamic imports, require, and reexports. Computed imports, bundler aliases, template expressions, and framework magic are not resolved.','native':'Rust module declarations, explicit paths, Cargo local path dependencies, and qualified module prefixes. No macro expansion, cfg evaluation, reexport tracing, or external crate resolution. Quoted C/HLSL includes resolve only beside the source file. Requires Node.js 18+.', 'other':'HTML parser; CSS and Markdown patterns. Remaining languages are inventoried without inferred relationships.','impact':'Reverse reachability through import, module, manifest, include, load, and style edges. Tests are reachable files, not measured test coverage.'}}
+    return {'call_graph':calls,'schema':SCHEMA,'generated_at':datetime.now(timezone.utc).isoformat(),'repository':{'name':root.name,'url':canonical,'revision':commit,'subdir':prefix,'dirty':dirty,'source_links':source_links},'nodes':nodes,'edges':edges,'entry_points':entry[:12],'reading_path':reading,'unresolved':unresolved,'external_imports':external,'notices':notices,'excluded':dict(excluded),'stats':{'files':len(nodes),'relationships':len(edges),'source_files':sum(n['role']=='source' for n in nodes),'test_files':sum(n['role']=='test' for n in nodes),'unresolved':len(unresolved)},'limits':{'max_files':max_files,'max_bytes':max_bytes,'python':'AST imports resolved against local module paths, including relative imports, src layouts, and nested pyproject/setup.cfg roots. Syntax support follows the running Python version; parser failures are disclosed. This is not runtime dispatch analysis.','javascript':'Lexical static imports, literal dynamic imports, require, reexports, and literal paths in the nearest tsconfig/jsconfig (with Node.js). Config inheritance, package exports, computed imports, template expressions, and runtime behavior are not resolved.','native':'Rust module declarations, explicit paths, Cargo local path dependencies, and qualified module prefixes. No macro expansion, cfg evaluation, reexport tracing, or external crate resolution. Quoted C/HLSL includes resolve only beside the source file. Requires Node.js 18+.', 'other':'HTML parser; CSS and Markdown patterns. Remaining languages are inventoried without inferred relationships.','impact':'Reverse reachability through import, module, manifest, include, load, and style edges. Tests are reachable files, not measured test coverage.'}}
 
 
 def impact_of(atlas: dict, path: str) -> list[dict]:

@@ -1,0 +1,16 @@
+{
+  "repository": "https://github.com/fastapi/full-stack-fastapi-template",
+  "revision": "a79cf1cd4c4b3884b24a9361844726736ae423fb",
+  "scanner_revision": "44f4f2eb857569f5ab3519efde782a4a7b9a4bb0",
+  "python_version": "3.12.16",
+  "metrics": {
+    "readable_files": 226,
+    "file_relationships": 103,
+    "functions_and_methods": 708,
+    "call_and_reference_sites": 688,
+    "generated_sdk_methods": 0,
+    "frontend_aliases_external": 203,
+    "backend_app_imports_external": 60,
+    "python_parse_notices": 1
+  }
+}

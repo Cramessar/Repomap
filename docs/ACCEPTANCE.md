@@ -1,6 +1,6 @@
 # Real-repository acceptance
 
-Validated on December 11, 2026, in the requested order: Relay first, then Pallets Flask, followed by the requested Rust/HLSL repository LARP. Targets were analyzed as source; their applications, dependencies, and test suites were not installed or executed by Repomap.
+Validated on December 11, 2026, in the requested order: Relay first, then Pallets Flask, followed by the requested Rust/HLSL repository LARP and a full-stack FastAPI/React application. Targets were analyzed as source; their applications, dependencies, and test suites were not installed or executed by Repomap.
 
 ## Pinned inputs
 
@@ -9,6 +9,7 @@ Validated on December 11, 2026, in the requested order: Relay first, then Pallet
 | Relay | [Cramessar/cramessar.github.io](https://github.com/Cramessar/cramessar.github.io) | `d586f76d514086466fd0043f625c45857b29769b` | `relay/` |
 | LARP | [larpcity/larp](https://github.com/larpcity/larp) | `e2123dc75c32af4c8ecf2e87f56f3d5c790072e0` | Repository root |
 | Flask | [pallets/flask](https://github.com/pallets/flask) | `49943b5a94413a530761350f04e896f76e8d620e` | Repository root |
+| Full Stack FastAPI | [fastapi/full-stack-fastapi-template](https://github.com/fastapi/full-stack-fastapi-template) | `a79cf1cd4c4b3884b24a9361844726736ae423fb` | Repository root |
 
 ## Relay: exact expected graph
 
@@ -29,7 +30,7 @@ The suggested path is README → HTML entry → UI → engine → engine tests. 
 
 ## Flask: independent acceptance
 
-223 readable files, 299 resolved relationships, 99 named imported symbols, and no Python parser notices. The scanner's broader legacy inventory counts 236 files; Atlas excludes 12 unsupported files and one sensitive filename from its readable inventory.
+223 readable files, 308 resolved relationships, 102 named imported symbols, and no Python parser notices. The scanner's broader legacy inventory counts 236 files; Atlas excludes 12 unsupported files and one sensitive filename from its readable inventory.
 
 Checks verify these source facts:
 
@@ -42,7 +43,7 @@ Checks verify these source facts:
 - `tests/test_basic.py → src/flask/__init__.py → src/flask/app.py` is a shortest reverse dependency path.
 - External Werkzeug imports are not reassigned to local definitions.
 
-Changing `src/flask/app.py` reaches 68 dependent files, including 39 test files. This is static reachability, not executed tests or measured coverage. All 11 unresolved references are template-generated URLs and are classified `dynamic-template`; the scanner does not invent their runtime destinations.
+Changing `src/flask/app.py` reaches 74 dependent files, including 44 test files. This is static reachability, not executed tests or measured coverage. All 11 unresolved references are template-generated URLs and are classified `dynamic-template`; the scanner does not invent their runtime destinations.
 
 ## LARP: Cargo, Rust, and shader evidence
 
@@ -71,7 +72,7 @@ python scripts/acceptance.py --relay ../relay-acceptance --flask ../flask-accept
 python scripts/build_showcase.py --reports ../atlas-acceptance --output ../atlas-showcase
 ```
 
-The acceptance script checks each commit and independently selected source lines before checking graph results. It writes JSON, standalone HTML, and a compact `acceptance.json`. The showcase contains the three actual generated reports with a switcher and JSON downloads.
+The acceptance script checks each commit and independently selected source lines before checking graph results. It writes JSON, standalone HTML, and a compact `acceptance.json`. The showcase contains the actual generated reports with a switcher and JSON downloads. Add the full-stack report and visibility audit using the commands in [FULLSTACK_AUDIT.md](FULLSTACK_AUDIT.md).
 
 ## Verification scope
 
@@ -83,7 +84,7 @@ The acceptance check is a targeted set of falsifiable source assertions. It is n
 
 Checked the generated reports in a browser at desktop width and in a 390px mobile frame (375px content area with its scrollbar). No page-level horizontal overflow was present. File search/selection, focused maps, the reading path, change-impact paths, source permalink targets, keyboard tab navigation and graph selection, and note persistence across reload all worked.
 
-Opening the generated Flask JSON replaced the current report and displayed the expected 223/299/11 counts. An invalid report was rejected while preserving the current graph. Export handoff produced the success state; automated retrieval of the downloaded file was not verified because the browser download wait timed out.
+The earlier Flask JSON upload check displayed the then-current 223/299/11 counts. The current resolver recovers nested example-project imports, increasing its generated report to 223/308/11. An invalid report was rejected while preserving the current graph. Export handoff produced the success state; automated retrieval of the downloaded file was not verified because the browser download wait timed out.
 
 ## Public search and live scan verification
 
@@ -91,7 +92,7 @@ On December 11, 2026, the actual browser flow searched for `https://github.com/l
 
 A live keyword search for `larpcity` returned six GitHub results. Cancelling an in-progress scan preserved the current map. A non-GitHub URL was rejected. The generated map was downloaded through Save map and reopened through Open report, preserving the live 546/5,952/11 counts. Shader include evidence linked to the live commit at lines 23 and 46.
 
-Automated coverage includes 28 Python tests and 26 Node tests: the shared native resolver, explicit path attributes, workspace aliases, root-package tests, ambiguity, comments/raw strings/lifetimes, quoted includes, public input validation, immutable downloads, size limits, binary exclusions, rate limits, cancellation, failed-download handling, and the function-resolution cases below.
+Automated coverage now includes 32 Python tests and 30 Node tests: the shared native resolver, explicit path attributes, workspace aliases, root-package tests, ambiguity, comments/raw strings/lifetimes, quoted includes, public input validation, immutable downloads, size limits, binary exclusions, rate limits, cancellation, failed-download handling, and the function-resolution cases below.
 
 The search dialog was checked in a 390 px frame (375 px content area); both the page and dialog had equal client and scroll widths, with no horizontal overflow.
 
@@ -114,3 +115,16 @@ The function workspace was also checked in a 390px mobile frame: page scroll wid
 A fresh live LARP scan also built function evidence in its browser worker. Its newer `2447376c3800e553599b5b6ec4f2ad8c5fa2e3d9` snapshot contains 146 resource-file definitions; `#32` still selects the same method. Saving and reopening that map retained the function graph and commit-pinned source links.
 
 Function regressions check scoped imports, type-specific methods with identical names, ambiguous cfg definitions, lexical shadowing, callback/reference distinctions, recursion, source ranges, Rust lifetimes/return types, nested functions, JS arrow receiver scope, Python class namespaces and rebound receivers, and malformed graph rejection. These checks do not establish complete compiler coverage or prove a proposed removal safe. Unresolved call counts and bounded samples remain visible in the function inspector.
+
+
+## Full-stack audit acceptance
+
+The [full-stack audit](FULLSTACK_AUDIT.md) records the pinned source, before/after metrics, exact call sites, remaining gaps, and reproduction commands. Its independent checks pass: 226 files, 381 file relationships, 731 functions/methods, 1,025 call/reference sites, and all 23 generated SDK methods. The authorization file's Python 3.14 syntax produces an explicit parser notice on the Python 3.12 audit host. HTTP, dependency injection, model/table impact, and endpoint-test relationships remain outside the automatic graph.
+
+Desktop browser checks verified all three audit deep links: `UsersService.readUsers` with its React caller and six reachable UI dependents, backend `create_user` with four direct dependencies, and the unavailable authorization file with its actionable parser notice. The two-hop graph, source links, and Review scan details navigation worked.
+
+A fresh Search GitHub scan downloaded all 226 eligible files (0.7 MB) at the same `a79cf1cd4c4b` snapshot, built its graph in the browser worker, and reproduced the frontend `readUsers` trace. It explicitly reports 43 Python files as inventory-only. The bundled example is a CLI report and includes Python function analysis except for the disclosed parser gap.
+
+New regressions cover nested Python project isolation and root fallback, TypeScript alias assets, generic static methods, semicolonless imports, barrel cycles/ambiguity, type-only imports, instance-method exclusions, JSONC numeric values, malformed or inherited configs, and actionable Python parse failures.
+
+The full-stack audit and its function deep link also passed a 390px mobile-frame check (375px content width): document scroll width matched client width, the function index stacked above the graph, and impact controls remained usable. No application console errors were observed.

@@ -23,6 +23,9 @@ function RepomapFunctions({onSelect,sourceURL}) {
     $('function-empty').textContent='This saved map contains file relationships only. Rescan the repository to add functions and method connections.';
     $('function-coverage').innerHTML=(graph?.coverage||[]).map(s=>`<p>${esc(s)}</p>`).join('');
     $('function-search').value='';$('function-all-files').checked=false;
+    const gaps=(atlas.notices||[]).filter(n=>/could not parse|could not be parsed|Python files inventoried|analysis.*unavailable/.test(n.message));
+    $('function-scan-note').hidden=!gaps.length;
+    $('function-scan-note').innerHTML=gaps.length?`<strong>Incomplete function visibility</strong><p>${gaps.length} analysis ${gaps.length===1?'notice affects':'notices affect'} this map. Some definitions or caller paths are unavailable.</p><button data-view="details">Review scan details</button>`:'';
   }
   function setFile(path,id=null){
     if(!graph)return;
@@ -41,6 +44,9 @@ function RepomapFunctions({onSelect,sourceURL}) {
     $('function-file').textContent=all?'Entire repository':file.split('/').at(-1)||'Select a file';
     const number=/^#?(\d+)$/.exec(query),filtered=functions.map((s,i)=>({s,index:i+1})).filter(({s,index})=>!query||(number?index===Number(number[1]):(s.qualified_name+' '+s.file).toLowerCase().includes(query)));
     $('function-count').textContent=`${filtered.length} / ${functions.length} functions & methods`;
+    const notices=(atlas.notices||[]).filter(n=>n.file===file||!n.file&&atlas.nodes.find(n=>n.id===file)?.language==='Python'&&/Python/.test(n.message));
+    $('function-file-note').hidden=all||!notices.length;
+    $('function-file-note').textContent=notices.map(n=>n.message).join(' ');
     $('function-list').innerHTML=filtered.slice(0,listLimit).map(({s,index})=>`<button class="function-row ${s.id===selected?'active':''}" data-function="${esc(s.id)}" aria-pressed="${s.id===selected}" title="${esc(s.signature)}"><span class="function-number">${index}</span><span><strong>${esc(s.name)}</strong><small>${esc(s.owner||s.kind)} · L${s.line}${all?' · '+esc(s.file):''}</small></span></button>`).join('')||'<p class="empty">No indexed functions match. Try another name or file; Scan details lists language coverage.</p>';
     $('function-more').hidden=filtered.length<=listLimit;
   }

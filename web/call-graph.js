@@ -39,7 +39,7 @@
           let end=b;for(let j=start;j<b;j++)if(value(j)==='where'){end=j;break;}
           name=pathWords(start,end);
         }
-        if(name)containers.set(b,{kind:v,name,trait});
+        if(name)containers.set(b,{kind:v,name,trait,exported:!rust&&t.slice(Math.max(0,i-2),i).some(x=>x.value==='export'),default:!rust&&value(i-1)==='default'});
       }
     }
     function owners(scope){const items=[];for(let b=scope;b>=0;b=parent[b])if(containers.has(b))items.unshift(containers.get(b));return items;}
@@ -79,9 +79,12 @@
         }
         add({i:start,name,params,endParams,body:b,end,expression:value(b)!=='{',kind,declScope,bindName,arrow:true,exported:t.slice(Math.max(0,start-3),start).some(x=>x.value==='export')});
       }
-      if(!rust&&t[i].kind==='word'&&value(i+1)==='('&&pair.has(i+1)&&containers.get(parent[i])?.kind==='class'){
-        const close=pair.get(i+1),b=functionBody(close);if(value(b)!=='{')continue;
-        add({i,name:v,params:i+1,endParams:close,body:b,end:pair.get(b),kind:'method'});
+      if(!rust&&t[i].kind==='word'&&containers.get(parent[i])?.kind==='class'){
+        let p=i+1;if(value(p)==='<'){let depth=1;p++;while(p<t.length&&depth){if(value(p)==='<')depth++;if(value(p)==='>')depth--;p++;}}
+        if(value(p)!=='('||!pair.has(p))continue;
+        const close=pair.get(p),b=functionBody(close);if(value(b)!=='{')continue;
+        const method=add({i,name:v,params:p,endParams:close,body:b,end:pair.get(b),kind:'method'});
+        if(method)method._static=t.slice(Math.max(parent[i]+1,i-3),i).some(x=>x.value==='static');
       }
     }
     functions.sort((a,b)=>a._i-b._i||b._end-a._end);
@@ -103,15 +106,11 @@
         for(const alias of useTree(i+1,end))bind(parent[i],alias.name,{kind:'rust-import',path:alias.path,mods:owners(parent[i]).filter(c=>c.kind==='mod').map(c=>c.name)});
         for(let j=i;j<=end;j++)ignored.add(j);
       }
-      if(!rust&&value(i)==='import'&&value(i+1)!=='('&&value(i+1)!=='.'){
-        let end=i+1;while(end<t.length&&value(end)!==';'&&t[end].line<=t[i].line+20)end++;
-        let from=-1;for(let j=i+1;j<end;j++)if(value(j)==='from'&&t[j+1]?.kind==='string'){from=j;break;}
-        if(from>=0){const spec=value(from+1),clause=t.slice(i+1,from);let j=0;
-          if(clause[j]?.kind==='word'&&clause[j].value!=='type'){bind(-1,clause[j].value,{kind:'js-import',name:'default',spec});j++;}
-          for(;j<clause.length;j++){if(clause[j].value==='*'&&clause[j+1]?.value==='as'){bind(-1,clause[j+2].value,{kind:'js-import',name:'*',spec});break;}if(clause[j].value==='{'||clause[j].value===','){j++;if(clause[j]?.value==='type')j++;if(clause[j]?.kind==='word'){const name=clause[j].value,alias=clause[j+1]?.value==='as'?clause[j+2].value:name;bind(-1,alias,{kind:'js-import',name,spec});if(alias!==name)j+=2;}}}
-        }
-        for(let j=i;j<Math.min(end+1,t.length);j++)ignored.add(j);
-      }
+    }
+    const jsRefs=rust?[]:core.jsReferences(file.text).refs;
+    for(const ref of jsRefs){
+      if(ref.kind==='imports'&&value(ref._start)==='import'&&value(ref._start+1)!=='('){for(const b of ref.bindings)bind(-1,b.local,{kind:b.type_only?'variable':'js-import',name:b.name,spec:ref.specifier});}
+      if(value(ref._start+1)!=='(')for(let j=ref._start;j<=ref._end;j++)ignored.add(j);
     }
     function typePath(start,end){let raw=t.slice(start,end).map(x=>x.value);while(['&','mut','const','*'].includes(raw[0])||raw[0]==="'"){if(raw[0]==="'")raw.splice(0,2);else raw.shift();}if(!raw.length||raw.some(v=>!/^\w+$/.test(v)&&v!=='::')||['dyn','impl'].includes(raw[0]))return null;return raw.filter(v=>v!=='::');}
     for(const s of functions){
@@ -135,10 +134,10 @@
         for(let j=n+1;j<pair.get(n);j++)if(t[j].kind==='word')bind(parent[i],value(j),{kind:'variable',type:null});
       }
     }
-    return {file,rust,t,pair,parent,containers,functions,bindings,ignored,functionAt};
+    return {file,rust,t,pair,parent,containers,functions,bindings,ignored,functionAt,jsRefs};
   }
   function build(files,native={}){
-    const inputs=files.filter(f=>core.ext(f.path)==='rs'||JS.has(core.ext(f.path))),parsed=new Map(inputs.map(f=>[f.path,parse(f)]));
+    const inputs=files.filter(f=>core.ext(f.path)==='rs'||JS.has(core.ext(f.path))),parsed=new Map(inputs.map(f=>[f.path,parse(f)])),jsModules=core.jsResolver(files);
     const symbols=[...parsed.values()].flatMap(p=>p.functions),byId=new Map(symbols.map(s=>[s.id,s])),addresses=new Map(),context=new Map(),edges=[],unresolved=[],unknownCounts={},seen=new Set();
     const limit=50000,samples=new Map();let omitted=0;
     for(const c of native.module_contexts||[]){if(!context.has(c.file))context.set(c.file,[]);context.get(c.file).push(c);}
@@ -171,7 +170,16 @@
       }
       return [...new Set(out)];
     }
-    function localJS(p,spec){const base=core.join(core.dirname(p.file.path),spec);if(base===null)return [];const choices=parsed.has(base)?[base]:['.js','.ts','.tsx','.jsx','.mjs','.cjs','/index.js','/index.ts'].map(x=>base+x).filter(f=>parsed.has(f));return [...new Set(choices)];}
+    function exportedJS(file,parts,trail=new Set()){
+      const p=parsed.get(file),key=file+':'+parts.join('.');if(!p||!parts.length||trail.has(key)||trail.size>=20)return [];
+      trail=new Set([...trail,key]);const [name,...tail]=parts;
+      const own=tail.length===0?p.functions.filter(s=>!s._parent&&!s.owner&&s._exported&&(s.name===name||name==='default'&&p.t.slice(Math.max(0,s._i-3),s._i).some(t=>t.value==='default'))):[...p.containers.values()].filter(c=>c.kind==='class'&&c.exported&&(c.name===name||name==='default'&&c.default)).flatMap(c=>p.functions.filter(s=>!s._parent&&s.owner===c.name&&s._static&&tail.length===1&&s.name===tail[0]));
+      if(own.length)return own;
+      const refs=p.jsRefs.filter(r=>r.kind==='reexports'),explicit=refs.flatMap(r=>r.bindings.filter(b=>!b.type_only&&b.local===name&&b.name!=='*').map(b=>({r,next:[b.name,...tail]})));
+      const branches=explicit.length?explicit:name==='default'?[]:refs.filter(r=>r.bindings.some(b=>b.name==='*'&&b.local==='*'&&!b.type_only)).map(r=>({r,next:parts}));
+      const found=[];for(const {r,next} of branches){const targets=jsModules.resolve(file,r.specifier).targets;if(targets.length!==1)return [];found.push(...exportedJS(targets[0],next,trail));}
+      return [...new Map(found.map(s=>[s.id,s])).values()];
+    }
     function resolve(p,parts,scope,fn,receiver=false){
       for(let current=fn;current;current=byId.get(current._parent))if(current._expression&&current._paramNames?.includes(parts[0]))return [];
       if(p.rust){
@@ -187,10 +195,10 @@
       if(parts[0]==='this'&&parts.length===2&&fn?.owner)return addresses.get(p.file.path+'::'+fn.owner+'.'+parts[1])||[];
       const candidates=lexical(p,scope,parts[0]);
       if(candidates.length){if(candidates.length!==1)return [];const b=candidates[0];if(b.kind==='symbol'&&parts.length===1)return [b.symbol];
-        if(b.kind==='js-import'){const targets=localJS(p,b.spec);if(targets.length!==1)return [];const target=parsed.get(targets[0]);let name=b.name;if(name==='*'){if(parts.length!==2)return [];name=parts[1];}else if(parts.length!==1)return [];return target.functions.filter(s=>!s._parent&&!s.owner&&s._exported&&(s.name===name||name==='default'&&/\bdefault\b/.test(target.file.text.slice(Math.max(0,target.t[s._i].start-40),target.t[s._i].start))));}
+        if(b.kind==='js-import'){const targets=jsModules.resolve(p.file.path,b.spec).targets;if(targets.length!==1)return [];return exportedJS(targets[0],b.name==='*'?parts.slice(1):[b.name,...parts.slice(1)]);}
         return [];
       }
-      return parts.length===2?addresses.get(p.file.path+'::'+parts.join('.'))||[]:[];
+      return parts.length===2?(addresses.get(p.file.path+'::'+parts.join('.'))||[]).filter(s=>s._static):[];
     }
     function moduleSymbol(p){const id=p.file.path+'#module';if(!byId.has(id)){const s={id,name:'File initialization',qualified_name:'File initialization',file:p.file.path,line:1,column:1,end_line:p.file.text.split('\n').length,kind:'module',language:p.rust?'Rust':'JavaScript',owner:'',signature:'Top-level references and initialization',has_body:true};symbols.push(s);byId.set(id,s);}return byId.get(id);}
     function record(source,target,kind,token,expression,resolution){const id=source.id+'>'+target.id+':'+token.start+':'+kind;if(seen.has(id))return;seen.add(id);edges.push({source:source.id,target:target.id,kind,line:token.line,column:token.start-parsed.get(source.file).file.text.lastIndexOf('\n',token.start-1),expression,resolution});}
@@ -205,6 +213,7 @@
         while(['::','.'].includes(value(j+1))&&t[j+2]?.kind==='word'){if(value(j+1)==='.')receiver=true;parts.push(value(j+2));j+=2;}
         let next=j+1;
         if(p.rust&&value(next)==='::'&&value(next+1)==='<'){let depth=1;next+=2;while(next<t.length&&depth){if(value(next)==='<')depth++;if(value(next)==='>')depth--;next++;}}
+        if(!p.rust&&['ts','tsx','mts','cts'].includes(core.ext(p.file.path))&&value(next)==='<'){let depth=1,end=next+1;while(end<t.length&&depth){if(value(end)==='<')depth++;if(value(end)==='>')depth--;end++;}if(!depth&&value(end)==='(')next=end;}
         const call=value(next)==='(',fn=functionAt.get(i),scope=parent[i];
         if(!call&&(value(next)===':'||['fn','function','struct','enum','type','class','let','const','var'].includes(value(i-1)))){i=j;continue;}
         const results=[...new Map(resolve(p,parts,scope,fn,receiver).map(s=>[s.id,s])).values()];
@@ -217,7 +226,7 @@
       }
     }
     const clean=s=>Object.fromEntries(Object.entries(s).filter(([key])=>!key.startsWith('_')));
-    return {version:1,symbols:symbols.map(clean).sort((a,b)=>a.file.localeCompare(b.file)||a.line-b.line||a.column-b.column),edges,unresolved,unresolved_counts:unknownCounts,omitted_unresolved:omitted,coverage:['Rust lexical functions/methods, direct scoped paths, explicit use aliases, inherent Self/self calls, and receivers with simple explicit types.','JS/TS named functions, arrows, callbacks, class methods, local bindings and direct named/namespace ES imports.','Edges are static source evidence, not proof a call executes. Trait dispatch, reexports, inferred receiver types, function-pointer invocation, template expressions and macro expansion are not resolved. Unresolved sites never add impact edges.']};
+    return {version:1,symbols:symbols.map(clean).sort((a,b)=>a.file.localeCompare(b.file)||a.line-b.line||a.column-b.column),edges,unresolved,unresolved_counts:unknownCounts,omitted_unresolved:omitted,coverage:['Rust lexical functions/methods, direct scoped paths, explicit use aliases, inherent Self/self calls, and receivers with simple explicit types.','JS/TS functions, arrows, callbacks, generic class methods, local bindings, literal tsconfig paths, and unambiguous named/star reexports to exported functions or static methods.','Edges are static source evidence, not proof a call executes. Trait dispatch, Rust reexports, inferred receiver types, function-pointer invocation, template expressions and macro expansion are not resolved. HTTP requests, dependency injection and database operations are not ordinary call edges. Unresolved sites never add impact edges.']};
   }
   function validate(g,files){
     const fail=()=>{throw new Error('The function graph is invalid. Generate a fresh Repomap report.');};

@@ -201,6 +201,40 @@
     }
     return {edges,unresolved,external_imports:external,notices,symbols,entry_points:entries,...(includeContexts?{module_contexts:[...contexts].flatMap(([file,items])=>items.map(c=>({file,root:c.root,module_path:c.modulePath,aliases:[...c.pkg.aliases].map(([name,p])=>[name,p.libRoot]),own_name:(c.pkg.lib.name||c.pkg.pkg.name).replaceAll('-','_'),lib_root:c.pkg.libRoot})))}:{})};
   }
+  function jsonConfig(text) {
+    // Remove comments/trailing commas by token position, keeping string contents intact.
+    const tokens=lex(text),pieces=[];
+    for(let i=0;i<tokens.length;i++){
+      if(tokens[i].value===','&&['}',']'].includes(tokens[i+1]?.value))continue;
+      pieces.push(text.slice(tokens[i].start,tokens[i].end));
+    }
+    return JSON.parse(pieces.join(''));
+  }
+  function jsResolver(files) {
+    const texts=new Map(files.map(f=>[f.path,f.text])),configs=[],notices=[];
+    const candidates=base=>base===null?[]:texts.has(base)?[base]:[...['.js','.ts','.tsx','.jsx','.mjs','.cjs','.mts','.cts','/index.js','/index.ts','/index.tsx'].map(s=>base+s),...(base.endsWith('.js')?[base.slice(0,-3)+'.ts',base.slice(0,-3)+'.tsx']:[])].filter(p=>texts.has(p));
+    for(const f of files.filter(f=>['tsconfig.json','jsconfig.json'].includes(basename(f.path)))){
+      try{
+        const c=jsonConfig(f.text),options=c.compilerOptions||{},dir=dirname(f.path),base=typeof options.baseUrl==='string'?join(dir,options.baseUrl):dir;
+        const paths=Object.entries(options.paths||{}).filter(([key,values])=>key.split('*').length<=2&&Array.isArray(values)&&values.every(v=>typeof v==='string'&&v.split('*').length<=2));
+        configs.push({file:f.path,dir,base,paths,extended:!!c.extends});
+        if(c.extends)notices.push({file:f.path,line:1,message:'Inherited tsconfig/jsconfig options are not expanded; aliases in this scope remain unresolved.'});
+      }catch{configs.push({file:f.path,dir:dirname(f.path),base:null,paths:[]});notices.push({file:f.path,line:1,message:'TypeScript/JavaScript path config could not be parsed; aliases in this scope cannot be resolved.'});}
+    }
+    configs.sort((a,b)=>b.dir.length-a.dir.length||a.file.localeCompare(b.file));
+    function resolve(source,spec){
+      if(spec.startsWith('.')||spec.startsWith('/'))return {local:true,targets:candidates(spec.startsWith('/')?normalize(spec.slice(1)):join(dirname(source),spec)),method:'js-lexical'};
+      const config=configs.find(c=>!c.dir||source.startsWith(c.dir+'/'));
+      if(!config)return {local:false,targets:[]};
+      const matches=config.paths.flatMap(([pattern,paths])=>{const [prefix,suffix='']=pattern.split('*'),wild=pattern.includes('*');return (!wild&&spec===pattern)||(wild&&spec.startsWith(prefix)&&spec.endsWith(suffix)&&spec.length>=prefix.length+suffix.length)?[{pattern,paths,capture:wild?spec.slice(prefix.length,spec.length-suffix.length):'',rank:wild?prefix.length:100000}]:[];}).sort((a,b)=>b.rank-a.rank);
+      if(!matches.length)return {local:false,targets:[]};
+      if(config.extended)return {local:true,targets:[],method:'tsconfig-path',config:config.file,reason:'unsupported-config-inheritance'};
+      const match=matches[0];
+      for(const path of match.paths){const base=config.base===null?null:join(config.base,path.replace('*',match.capture)),found=candidates(base);if(found.length)return {local:true,targets:[...new Set(found)],method:'tsconfig-path',config:config.file};}
+      return {local:true,targets:[],method:'tsconfig-path',config:config.file};
+    }
+    return {resolve,notices};
+  }
   function jsReferences(text) {
     const t=lex(text),refs=[],symbols=[];
     for(let i=0;i<t.length;i++){
@@ -211,14 +245,36 @@
       if(t[i+1]?.value==='('&&t[i+2]?.kind==='string'&&t[i+3]?.value===')'){spec=t[i+2].value;if(v.value==='import')kind='dynamic_import';}
       else if(v.value==='import'&&t[i+1]?.kind==='string')spec=t[i+1].value;
       else if(v.value!=='require'&&t[i+1]?.value!=='.'&&t[i+1]?.value!=='('){for(let j=i+1;j<Math.min(t.length,i+180);j++){if([';','function','const','let','class'].includes(t[j].value))break;if(t[j].value==='from'&&t[j+1]?.kind==='string'){spec=t[j+1].value;break;}}}
-      if(spec!==null)refs.push({specifier:spec,kind,line:v.line,bindings:[],method:'js-lexical'});
+      if(spec!==null){
+        let end=i+1;while(end<t.length&&!(t[end].kind==='string'&&t[end].value===spec))end++;
+        const clause=t.slice(i+1,end).map(x=>x.value),bindings=[],typeOnly=clause[0]==='type';
+        if(clause.includes('{')&&clause.includes('}')){
+          const groups=[[]];for(const word of clause.slice(clause.indexOf('{')+1,clause.indexOf('}'))){if(word===',')groups.push([]);else groups.at(-1).push(word);}
+          for(let words of groups){const typed=words[0]==='type'&&words[1]!=='as';if(typed)words=words.slice(1);if(words.length)bindings.push({name:words[0],local:words.includes('as')?words[words.indexOf('as')+1]:words[0],...(typeOnly||typed?{type_only:true}:{})});}
+        }
+        if(v.value==='import'&&clause.length&&!['{','*','type','('].includes(clause[0]))bindings.push({name:'default',local:clause[0]});
+        if(clause.includes('*'))bindings.push({name:'*',local:clause.includes('as')?clause[clause.indexOf('as')+1]:'*',...(typeOnly?{type_only:true}:{})});
+        refs.push({specifier:spec,kind,line:v.line,bindings,method:'js-lexical',_start:i,_end:end});
+      }
     }
     return {refs,symbols};
   }
+  function jsRelations(files) {
+    const resolver=jsResolver(files),edges=[],unresolved=[],external_imports=[],symbols={};
+    for(const f of files.filter(f=>['js','mjs','cjs','jsx','ts','tsx','mts','cts'].includes(ext(f.path)))){
+      const parsed=jsReferences(f.text);symbols[f.path]=parsed.symbols;
+      for(const {_start,_end,...ref} of parsed.refs){const resolved=resolver.resolve(f.path,ref.specifier),row={source:f.path,...ref,method:resolved.method||ref.method,...(resolved.config?{config:resolved.config}:{})};
+        if(!resolved.local)external_imports.push(row);
+        else if(resolved.targets.length===1){if(resolved.targets[0]!==f.path)edges.push({...row,target:resolved.targets[0]});}
+        else unresolved.push({...row,reason:resolved.reason||(resolved.targets.length?'ambiguous-local':'unresolved-local'),candidates:resolved.targets});
+      }
+    }
+    return {edges,unresolved,external_imports,notices:resolver.notices,symbols};
+  }
   function buildAtlas(files, repository, excluded={}) {
     const nodes=files.map(f=>({id:f.path,path:f.path,name:basename(f.path),directory:dirname(f.path)||'.',language:LANGUAGES[ext(f.path)]||'Text',role:role(f.path),lines:f.text.split('\n').length-(f.text.endsWith('\n')?1:0),bytes:f.bytes??new TextEncoder().encode(f.text).length,sha256:'',git_blob_sha:f.sha||'',symbols:[],url:`${repository.url}/blob/${repository.revision}/${f.path.split('/').map(encodeURIComponent).join('/')}`})).sort((a,b)=>a.id.localeCompare(b.id));
-    const byId=new Map(nodes.map(n=>[n.id,n])),native=nativeRelations(files,true);
-    const edges=[...native.edges],unresolved=[...native.unresolved],external=[...native.external_imports],notices=[...native.notices];
+    const byId=new Map(nodes.map(n=>[n.id,n])),native=nativeRelations(files,true),javascript=jsRelations(files);
+    const edges=[...native.edges,...javascript.edges],unresolved=[...native.unresolved,...javascript.unresolved],external=[...native.external_imports,...javascript.external_imports],notices=[...native.notices,...javascript.notices];
     function resolve(source,ref){
       if(/^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(ref.specifier))return;
       if(/\{\{|\{%|<%/.test(ref.specifier)){unresolved.push({source,...ref,reason:'dynamic-template',candidates:[]});return;}
@@ -231,8 +287,7 @@
     for(const f of files){
       const n=byId.get(f.path),extension=ext(f.path);n.symbols=native.symbols[f.path]||[];
       if(['js','mjs','cjs','jsx','ts','tsx','mts','cts'].includes(extension)){
-        const parsed=jsReferences(f.text);n.symbols=parsed.symbols;
-        for(const ref of parsed.refs)if(ref.specifier.startsWith('.')||ref.specifier.startsWith('/'))resolve(f.path,ref);else external.push({source:f.path,...ref});
+        n.symbols=javascript.symbols[f.path]||[];
       }else if(['html','htm'].includes(extension)){
         const masked=f.text.replace(/<!--[\s\S]*?-->/g,blank).replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script\s*>)/gi,(_,open,body,close)=>open+blank(body)+close);
         const tags=/<(script|link|a)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;let m;
@@ -256,10 +311,10 @@
     if(entries.length){const start=entries[0].file;reading.push({file:start,reason:entries[0].reasons[0]+'.'});const seen=new Set([start]),q=[start];for(let i=0;i<q.length&&seen.size<4;i++)for(const child of [...outgoing.get(q[i])].filter(p=>byId.get(p)?.role==='source').sort((a,b)=>Number(!/\/(run|main|app)\./.test(a))-Number(!/\/(run|main|app)\./.test(b))||byId.get(b).incoming-byId.get(a).incoming||a.localeCompare(b))){if(seen.has(child)||seen.size>=4)continue;seen.add(child);q.push(child);reading.push({file:child,reason:`Direct dependency of ${q[i]}; inspect the source evidence.`});}const test=nodes.find(n=>n.role==='test'&&[...outgoing.get(n.id)].some(p=>seen.has(p)));if(test)reading.push({file:test.id,reason:'A test file referencing this area; a navigation clue, not measured coverage.'});}
     const python=nodes.filter(n=>n.language==='Python').length;if(python)notices.push({file:'',line:1,message:`${python} Python files inventoried. Browser scans do not parse Python imports; use the Python CLI for AST-backed Python relationships.`});
     const callGraph=(typeof module==='object'&&module.exports?require('./call-graph.js'):globalThis.RepomapCalls).build(files,native);
-    return {call_graph:callGraph,schema:'repomap.atlas.v1',generated_at:new Date().toISOString(),repository:{...repository,dirty:false,source_links:true,subdir:repository.subdir||'',scan_mode:'browser-public'},nodes,edges:resultEdges,entry_points:entries.slice(0,12),reading_path:reading,unresolved,external_imports:external,notices,excluded,stats:{files:nodes.length,relationships:resultEdges.length,source_files:nodes.filter(n=>n.role==='source').length,test_files:nodes.filter(n=>n.role==='test').length,unresolved:unresolved.length},limits:{max_files:800,max_bytes:512000,max_total_bytes:32000000,python:'Browser scans inventory Python files without resolving their imports. Use the Python CLI for Python AST analysis.',javascript:'Lexical JS/TS static imports, literal dynamic imports, require, and reexports. Computed imports, bundler aliases, and runtime behavior are not resolved.',native:'Rust Cargo local path dependencies, standard module declarations, explicit path attributes, and qualified module prefixes; quoted C/C++/HLSL includes. Conditional code is included; macros, cfg evaluation, reexport origins, and compiler include paths are not resolved. Cargo parsing covers common inline dependency declarations, not every TOML/Cargo form.',other:'HTML, CSS, and Markdown references use lexical patterns. Other languages are inventoried without inferred relationships.',impact:'Reverse reachability across static references; not runtime behavior or measured coverage.'}};
+    return {call_graph:callGraph,schema:'repomap.atlas.v1',generated_at:new Date().toISOString(),repository:{...repository,dirty:false,source_links:true,subdir:repository.subdir||'',scan_mode:'browser-public'},nodes,edges:resultEdges,entry_points:entries.slice(0,12),reading_path:reading,unresolved,external_imports:external,notices,excluded,stats:{files:nodes.length,relationships:resultEdges.length,source_files:nodes.filter(n=>n.role==='source').length,test_files:nodes.filter(n=>n.role==='test').length,unresolved:unresolved.length},limits:{max_files:800,max_bytes:512000,max_total_bytes:32000000,python:'Browser scans inventory Python files without resolving their imports. Use the Python CLI for Python AST analysis.',javascript:'Lexical JS/TS static imports, literal dynamic imports, require, reexports, and literal paths in the nearest tsconfig/jsconfig. Config inheritance, package exports, computed imports, and runtime behavior are not resolved.',native:'Rust Cargo local path dependencies, standard module declarations, explicit path attributes, and qualified module prefixes; quoted C/C++/HLSL includes. Conditional code is included; macros, cfg evaluation, reexport origins, and compiler include paths are not resolved. Cargo parsing covers common inline dependency declarations, not every TOML/Cargo form.',other:'HTML, CSS, and Markdown references use lexical patterns. Other languages are inventoried without inferred relationships.',impact:'Reverse reachability across static references; not runtime behavior or measured coverage.'}};
   }
-  return {LANGUAGES,NATIVE,KINDS,SKIP,ext,basename,dirname,normalize,join,role,eligible,lex,cargoInfo,rustInfo,nativeRelations,jsReferences,buildAtlas};
+  return {LANGUAGES,NATIVE,KINDS,SKIP,ext,basename,dirname,normalize,join,role,eligible,lex,cargoInfo,rustInfo,nativeRelations,jsReferences,jsResolver,jsRelations,buildAtlas};
 });
 if(typeof module==='object'&&require.main===module){
-  let input='';process.stdin.setEncoding('utf8');process.stdin.on('data',part=>input+=part);process.stdin.on('end',()=>{try{const inputData=JSON.parse(input),native=module.exports.nativeRelations(inputData.files,!!inputData.calls);if(inputData.calls)native.call_graph=require('./call-graph.js').build(inputData.files,native);delete native.module_contexts;process.stdout.write(JSON.stringify(native));}catch(error){process.stderr.write(error.message);process.exitCode=1;}});
+  let input='';process.stdin.setEncoding('utf8');process.stdin.on('data',part=>input+=part);process.stdin.on('end',()=>{try{const inputData=JSON.parse(input),native=module.exports.nativeRelations(inputData.files,!!inputData.calls);if(inputData.calls){native.call_graph=require('./call-graph.js').build(inputData.files,native);native.javascript=module.exports.jsRelations(inputData.files);}delete native.module_contexts;process.stdout.write(JSON.stringify(native));}catch(error){process.stderr.write(error.message);process.exitCode=1;}});
 }
