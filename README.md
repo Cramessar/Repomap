@@ -2,7 +2,7 @@
 
 **Find your bearings. Follow the evidence.**
 
-Repomap turns a repository into a portable, interactive map for the next person who has to understand or change it. Start with a suggested reading path, explore a file's dependencies, and trace what connects back before making a change.
+Repomap turns a repository into a portable, interactive map for the next person who has to understand or change it. Start with a suggested reading path, choose a file, then follow individual functions and methods to see what calls them and what they depend on.
 
 The map is built from source files, with import locations and commit-pinned links you can verify. No AI account, database, or target application setup is required.
 
@@ -10,6 +10,7 @@ The map is built from source files, with import locations and commit-pinned link
 
 - **Search GitHub:** paste a public repo URL, `owner/repo`, or keywords. Inspect the pinned snapshot, choose a directory, and build its map in your browser. **Save map** downloads the current graph for later reopening.
 - **Explore:** searchable file inventory, role filters, a bounded overview, and focused neighborhoods. Every relationship has a source file, line, specifier, and resolver method.
+- **Functions:** every detected function/method in source order, with signatures and definition links. Search by name or `#32`, then explore a draggable node graph, direct calls, function references, and transitive impact paths. Search across the repository to jump directly to a definition.
 - **Reading path:** start with project documentation, then follow likely entry points into implementation and related tests. Suggestions are explained and remain editable through your notes.
 - **Change impact:** reverse dependency paths show direct and transitive dependents, including reachable test files. This is a review aid, not measured test coverage.
 - **Handoff:** add browser-local notes and export a Markdown reading guide with the selected change context.
@@ -27,9 +28,15 @@ The browser limit is 800 readable files, 512,000 bytes per file, and 32 MB total
 
 Browser analysis supports Rust, JS/TS, HTML/CSS/Markdown references, and quoted C/C++/HLSL includes. Python files appear in the inventory; use the CLI for Python AST relationships or for private repositories. A saved report opens without network access; new searches and scans require GitHub connectivity.
 
+### Follow an individual method
+
+In the pinned LARP example, find `crates/larp-gpu/src/resource.rs` and select **Browse all 145 functions**. Search `#32` to choose `Memory::for_resource`. **Neighborhood** shows its caller and dependencies; **Trace impact** follows callers back; **Dependencies** follows calls forward. Choose one or two hops, drag nodes, pan, zoom, or select a neighbor to continue. The impact list includes longer resolved paths beyond the bounded graph.
+
+For this method, `committed` calls it at line 2796; it calls `Memory::new` at 1106 and `resource_attributes` at 1110. Each evidence link opens the exact pinned source. Function references, such as callback registration, use dashed edges and can be excluded. These are potential change paths, not proof that every reachable function will break.
+
 ## Get started
 
-Requires Python 3.10+, Git for remote scans, and Click. Install Node.js 18+ for Rust/C/C++/HLSL relationships in CLI scans; without Node these files are explicitly marked as inventory only. The report viewer has no build step or external dependencies.
+Requires Python 3.10+, Git for remote scans, and Click. Install Node.js 18+ for Rust/JS/TS function graphs and Rust/C/C++/HLSL file relationships in CLI scans. Without Node, Python AST and existing JS file imports still work; unavailable analysis is explicitly disclosed. The report viewer has no build step or external dependencies.
 
 ```bash
 git clone https://github.com/Cramessar/Repomap.git
@@ -89,6 +96,18 @@ Arrows point **from the referencing file to its dependency**. Documentation link
 
 The overview shows up to six representative files per column; focus mode shows up to six neighbors in each direction. Counts disclose the visible subset. The file explorer, evidence list, and impact analysis use the complete scanned graph.
 
+### Function connections
+
+Function evidence is stored separately in `atlas.call_graph`; imports alone never become function calls. Stable definition IDs contain the file, line, and column. Same-named methods remain separate by lexical type/scope.
+
+| Language | Resolved function evidence | Boundaries |
+| --- | --- | --- |
+| Rust | Direct scoped paths, local `use` aliases, inherent `Self`/`self` calls, and simple explicitly typed receivers | No inferred receiver types, trait dispatch, macro expansion, cfg evaluation, or reexport tracing |
+| JS / TS | Lexical functions, arrows, callbacks, class methods, direct named/namespace ES imports, and class `this` calls | No inferred object types, reexport chains, dynamic dispatch, or full TypeScript grammar |
+| Python (CLI) | AST functions/methods, nested lexical bindings, direct imports, and local `self`/`cls` methods | No inheritance resolution, decorators, lambda bodies, or inferred receiver types |
+
+Unresolved calls never become guessed impact edges. Reports keep per-function unresolved counts and bounded samples (Rust/JS: five distinct expressions per function, up to 50,000 samples; Python: up to 20,000 sites). Same-name samples elsewhere are search leads only. Absence of callers does **not** establish safe removal. Other languages retain their file-level view. Older Atlas reports remain usable and explain when function data is unavailable.
+
 ## Real-repository acceptance
 
 Validated in sequence against three commit-pinned public snapshots:
@@ -105,7 +124,7 @@ For Relay, changing `engine.js` reaches the UI, its `.mjs` tests, and the HTML e
 
 ```bash
 python -m unittest discover -s tests -v
-node --test tests/test_scan_core.cjs tests/test_github_client.cjs
+node --test tests/test_scan_core.cjs tests/test_github_client.cjs tests/test_calls.cjs
 ```
 
 ## AI and legacy reports

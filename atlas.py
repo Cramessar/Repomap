@@ -15,6 +15,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 from native_graph import native_relations
+from function_graph import python_calls
 
 SCHEMA = "repomap.atlas.v1"
 SKIP_DIRS = {".git", ".hg", "node_modules", "__pycache__", ".venv", "venv", ".next", ".nuxt", "vendor", "coverage", ".tox", ".mypy_cache", ".pytest_cache", "dist", "build", "target"}
@@ -309,6 +310,14 @@ def build_atlas(root: Path, repo_url: str = "", revision: str = "", source_prefi
     for path, symbols in native['symbols'].items():
         by_id[path]['symbols'] = symbols
 
+    calls = native.get('call_graph', {'version':1,'symbols':[],'edges':[],'unresolved':[],'unresolved_counts':{},'omitted_unresolved':0,'coverage':['Rust/JS function analysis requires Node.js 18+.']})
+    python_graph = python_calls(texts, python_trees, edges)
+    for key in ['symbols', 'edges', 'unresolved']:
+        calls[key].extend(python_graph[key])
+    calls['unresolved_counts'].update(python_graph['unresolved_counts'])
+    calls['omitted_unresolved'] += python_graph['omitted_unresolved']
+    calls['coverage'].append('Python AST functions and methods, lexical bindings, direct local imports and self/cls calls. Decorators, inheritance, lambdas, inferred types and dynamic dispatch are not resolved.')
+
     # One relationship per source/target/kind/line; binding lists are preserved.
     unique={}
     for edge in edges:
@@ -363,7 +372,7 @@ def build_atlas(root: Path, repo_url: str = "", revision: str = "", source_prefi
     for n in nodes:
         path='/'.join(x for x in (prefix,n['id']) if x)
         n['url']=canonical+'/blob/'+commit+'/'+quote(path,safe='/') if source_links else ''
-    return {'schema':SCHEMA,'generated_at':datetime.now(timezone.utc).isoformat(),'repository':{'name':root.name,'url':canonical,'revision':commit,'subdir':prefix,'dirty':dirty,'source_links':source_links},'nodes':nodes,'edges':edges,'entry_points':entry[:12],'reading_path':reading,'unresolved':unresolved,'external_imports':external,'notices':notices,'excluded':dict(excluded),'stats':{'files':len(nodes),'relationships':len(edges),'source_files':sum(n['role']=='source' for n in nodes),'test_files':sum(n['role']=='test' for n in nodes),'unresolved':len(unresolved)},'limits':{'max_files':max_files,'max_bytes':max_bytes,'python':'AST imports resolved against local module paths, including relative and src-layout imports. This is not runtime dispatch analysis.','javascript':'Lexical static imports, literal dynamic imports, require, and reexports. Computed imports, bundler aliases, template expressions, and framework magic are not resolved.','native':'Rust module declarations, explicit paths, Cargo local path dependencies, and qualified module prefixes. No macro expansion, cfg evaluation, reexport tracing, or external crate resolution. Quoted C/HLSL includes resolve only beside the source file. Requires Node.js 18+.', 'other':'HTML parser; CSS and Markdown patterns. Remaining languages are inventoried without inferred relationships.','impact':'Reverse reachability through import, module, manifest, include, load, and style edges. Tests are reachable files, not measured test coverage.'}}
+    return {'call_graph':calls,'schema':SCHEMA,'generated_at':datetime.now(timezone.utc).isoformat(),'repository':{'name':root.name,'url':canonical,'revision':commit,'subdir':prefix,'dirty':dirty,'source_links':source_links},'nodes':nodes,'edges':edges,'entry_points':entry[:12],'reading_path':reading,'unresolved':unresolved,'external_imports':external,'notices':notices,'excluded':dict(excluded),'stats':{'files':len(nodes),'relationships':len(edges),'source_files':sum(n['role']=='source' for n in nodes),'test_files':sum(n['role']=='test' for n in nodes),'unresolved':len(unresolved)},'limits':{'max_files':max_files,'max_bytes':max_bytes,'python':'AST imports resolved against local module paths, including relative and src-layout imports. This is not runtime dispatch analysis.','javascript':'Lexical static imports, literal dynamic imports, require, and reexports. Computed imports, bundler aliases, template expressions, and framework magic are not resolved.','native':'Rust module declarations, explicit paths, Cargo local path dependencies, and qualified module prefixes. No macro expansion, cfg evaluation, reexport tracing, or external crate resolution. Quoted C/HLSL includes resolve only beside the source file. Requires Node.js 18+.', 'other':'HTML parser; CSS and Markdown patterns. Remaining languages are inventoried without inferred relationships.','impact':'Reverse reachability through import, module, manifest, include, load, and style edges. Tests are reachable files, not measured test coverage.'}}
 
 
 def impact_of(atlas: dict, path: str) -> list[dict]:

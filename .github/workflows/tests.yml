@@ -20,5 +20,5 @@ jobs:
           node-version: '22'
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest discover -s tests -v
-      - run: node --check web/atlas.js && node --check web/github-ui.js
-      - run: node --test tests/test_scan_core.cjs tests/test_github_client.cjs
+      - run: node --check web/atlas.js && node --check web/github-ui.js && node --check web/functions-ui.js
+      - run: node --test tests/test_scan_core.cjs tests/test_github_client.cjs tests/test_calls.cjs

@@ -190,7 +190,7 @@ import './real.js';
             def handle_starttag(self, tag, attrs):
                 if tag == 'script': self.count += 1
         parsed = ScriptCounter(); parsed.feed(html)
-        self.assertEqual(parsed.count,5)
+        self.assertEqual(parsed.count,7)
 
     def test_empty_repository_exports(self):
         a=self.scan();self.assertEqual(a['stats']['files'],0)

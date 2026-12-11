@@ -23,5 +23,5 @@ for name,page,label in samples:
     nav+='<span class="download">PINNED EXAMPLES · USE SEARCH GITHUB FOR YOUR OWN</span></nav>'
     html=build_html(report).replace('</head>',css+'</head>',1).replace('</header>','</header>'+nav,1)
     (args.output/page).write_text(html,encoding='utf-8')
-    (args.output/f'{name}.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
+    (args.output/f'{name}.json').write_text(json.dumps(report,separators=(',',':')),encoding='utf-8')
 print(f'Showcase written to {args.output}')

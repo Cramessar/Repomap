@@ -27,6 +27,7 @@
     for (const e of [...a.unresolved, ...a.external_imports]) if (!e || !ids.has(e.source) || typeof e.specifier !== 'string' || !Number.isInteger(e.line) || (e.candidates && (!Array.isArray(e.candidates) || e.candidates.some(p=>typeof p !== 'string')))) fail();
     for (const n of a.notices) if (!n || typeof n.file !== 'string' || typeof n.message !== 'string') fail();
     if (typeof a.excluded !== 'object' || Object.values(a.excluded).some(n=>!Number.isFinite(n))) fail();
+    if(a.call_graph)RepomapCalls.validate(a.call_graph,ids);
     return a;
   }
   function announce(message) { $('notice').textContent = message; $('notice').hidden = false; }
@@ -43,6 +44,7 @@
   }
   function install(value) {
     atlas = validate(value);
+    functionView.install(atlas);
     report = value.report || (value.atlas ? value : {atlas});
     byId = new Map(atlas.nodes.map(node => [node.id, node]));
     selected = atlas.entry_points[0]?.file || atlas.nodes[0]?.id || '';
@@ -56,7 +58,7 @@
     $('side-revision').textContent = atlas.repository.revision ? atlas.repository.revision.slice(0,8) + (atlas.repository.dirty ? ' · modified' : ' · snapshot') : 'local snapshot';
     $('repo-link').hidden = !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(atlas.repository.url || '');
     if (!$('repo-link').hidden) $('repo-link').href = atlas.repository.url;
-    const stats = [[atlas.nodes.length,'Readable files','▤',''],[atlas.edges.length,'Resolved relationships','↗','cyan'],[atlas.entry_points.length,'Entry candidates','⌁','purple'],[atlas.unresolved.length,'Unresolved references','◎',atlas.unresolved.length ? 'amber':'']];
+    const stats = [[atlas.nodes.length,'Readable files','▤',''],[atlas.edges.length,'File relationships','↗','cyan'],[atlas.call_graph?atlas.call_graph.symbols.filter(s=>s.kind!=='module').length:atlas.entry_points.length,atlas.call_graph?'Functions & methods':'Entry candidates','⌁','purple'],[atlas.unresolved.length,'Unresolved references','◎',atlas.unresolved.length ? 'amber':'']];
     $('stats').innerHTML = stats.map(([n,label,icon,color]) => `<div class="stat ${color}"><span class="stat-icon" aria-hidden="true">${icon}</span><strong>${n.toLocaleString()}</strong><small>${label}</small></div>`).join('');
     $('search').value = ''; $('role-filter').value = 'all';
     $('impact-target').innerHTML = atlas.nodes.map(n => `<option value="${esc(n.id)}">${esc(n.id)}</option>`).join('');
@@ -73,21 +75,24 @@
   function renderSelection() {
     renderFiles(); renderGraph(); renderEvidence(); renderInspector(); renderImpact();
     $('impact-target').value = selected;
+    functionView.setFile(selected);
   }
-  function selectFile(path) {
+  function selectFile(path, functionId=null) {
     if (!byId.has(path)) return;
     const focusRegion = document.activeElement?.closest('#files, #graph')?.id;
-    selected = path; showAllEvidence = false; renderSelection();
+    selected = path; showAllEvidence = false; renderSelection(); functionView.setFile(path,functionId);
     if(focusRegion) [...$(focusRegion).querySelectorAll('[data-file]')].find(el=>el.dataset.file===path)?.focus({preventScroll:true});
   }
   function setView(view, focus = false) {
     activeView = view;
+    document.querySelector('.workbench').classList.toggle('function-mode',view==='functions');
     document.querySelectorAll('[data-view]').forEach(tab => {
       const isActive = tab.dataset.view === view;
       tab.setAttribute('aria-selected', String(isActive)); tab.tabIndex = isActive ? 0 : -1;
       $('view-' + tab.dataset.view).hidden = !isActive;
       if (isActive && focus) tab.focus();
     });
+    if(view==='functions')functionView.show();
   }
   function renderGraph() {
     const includeLinks = $('show-links').checked;
@@ -160,8 +165,9 @@
     if(!n){$('inspector').innerHTML='<p class="empty">Open a report with supported files to begin.</p>';return;}
     const inbound=[...new Set(atlas.edges.filter(e=>runtime(e)&&e.target===selected).map(e=>e.source))];
     const outbound=[...new Set(atlas.edges.filter(e=>runtime(e)&&e.source===selected).map(e=>e.target))];
+    const callable=(atlas.call_graph?.symbols||[]).filter(s=>s.file===selected&&s.kind!=='module');
     const symbols=n.symbols.slice(0,8).map(s=>`<div class="symbol-row"><span>${esc(s.name)}</span>${sourceAnchor(n,s.line)}</div>`).join('');
-    $('inspector').innerHTML=`<span class="file-badge role-${n.role}">● ${n.role}</span><h2>${esc(n.name)}</h2><div class="inspector-path">${esc(n.id)}</div>${sourceURL(n)?sourceAnchor(n,null,'Open source'):'<small>Source permalink unavailable for this snapshot.</small>'}<div class="file-facts"><div><strong>${n.lines.toLocaleString()}</strong><small>LINES</small></div><div><strong>${esc(n.language)}</strong><small>LANGUAGE</small></div><div><strong>${inbound.length}</strong><small>REFERENCED BY</small></div><div><strong>${outbound.length}</strong><small>DEPENDS ON</small></div></div><div class="inspector-actions"><button id="inspect-focus">Focus map</button><button id="inspect-impact">Trace impact</button></div>${symbols?`<div class="inspector-section"><h3>Definitions <small>(${n.symbols.length})</small></h3>${symbols}${n.symbols.length>8?`<details><summary><small>${n.symbols.length-8} more definitions</small></summary>${n.symbols.slice(8).map(s=>`<div class="symbol-row"><span>${esc(s.name)}</span>${sourceAnchor(n,s.line)}</div>`).join('')}</details>`:''}</div>`:''}<div class="inspector-section"><h3>Direct dependents</h3>${inbound.length?inbound.slice(0,8).map(path=>fileButton(path,path,'connection-button')).join(''):'<small>No resolved dependents.</small>'}${inbound.length>8?`<small>+${inbound.length-8} more · see Change impact</small>`:''}</div>`;
+    $('inspector').innerHTML=`<span class="file-badge role-${n.role}">● ${n.role}</span><h2>${esc(n.name)}</h2><div class="inspector-path">${esc(n.id)}</div>${sourceURL(n)?sourceAnchor(n,null,'Open source'):'<small>Source permalink unavailable for this snapshot.</small>'}<div class="file-facts"><div><strong>${n.lines.toLocaleString()}</strong><small>LINES</small></div><div><strong>${esc(n.language)}</strong><small>LANGUAGE</small></div><div><strong>${inbound.length}</strong><small>REFERENCED BY</small></div><div><strong>${outbound.length}</strong><small>DEPENDS ON</small></div></div><div class="inspector-actions"><button id="inspect-focus">Focus map</button><button id="inspect-impact">Trace impact</button></div>${callable.length?`<div class="inspector-section"><h3>Functions & methods <small>(${callable.length})</small></h3><button class="browse-functions" data-open-functions="${esc(selected)}">Browse all ${callable.length} functions</button>${callable.slice(0,5).map(s=>`<div class="symbol-row"><button class="text-button" data-select-function="${esc(s.id)}">${esc(s.qualified_name)}</button>${sourceAnchor(n,s.line)}</div>`).join('')}</div>`:''}${symbols?`<div class="inspector-section"><h3>Definitions <small>(${n.symbols.length})</small></h3>${symbols}${n.symbols.length>8?`<details><summary><small>${n.symbols.length-8} more definitions</small></summary>${n.symbols.slice(8).map(s=>`<div class="symbol-row"><span>${esc(s.name)}</span>${sourceAnchor(n,s.line)}</div>`).join('')}</details>`:''}</div>`:''}<div class="inspector-section"><h3>Direct dependents</h3>${inbound.length?inbound.slice(0,8).map(path=>fileButton(path,path,'connection-button')).join(''):'<small>No resolved dependents.</small>'}${inbound.length>8?`<small>+${inbound.length-8} more · see Change impact</small>`:''}</div>`;
     $('file-note').value=typeof notes[selected]==='string'?notes[selected]:'';
     $('note-status').textContent='Notes stay in this browser. Export to share.';
   }
@@ -191,6 +197,7 @@
     const r=atlas.repository;
     const lines=[`# ${r.name} — Repomap handoff`,'',`Source: ${r.url||'Local directory'}`,`Revision: ${r.revision||'Unversioned'}${r.dirty?' (modified)':''}`,`Directory: ${r.subdir||'root'}`,'','## Suggested reading path','',...atlas.reading_path.map((s,i)=>`${i+1}. ${s.file} — ${s.reason}`),'','## Selected change context','',`File: ${selected||'(none)'}`,'',...impact(selected).map(x=>`- ${x.path.join(' → ')} (${x.distance} hop${x.distance===1?'':'s'})`),'','Static dependency reachability only; not runtime impact or measured test coverage.','','## Notes',''];
     const entries=Object.entries(notes).filter(([path,note])=>byId.has(path)&&typeof note==='string'&&note.trim());
+    if(activeView==='functions')lines.push(...functionView.handoff());
     lines.push(...entries.flatMap(([path,note])=>[`### ${path}`,'',note,'']));
     if(!entries.length)lines.push('No notes added.');
     const blob=new Blob([lines.join('\n')],{type:'text/markdown;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
@@ -198,6 +205,9 @@
   }
 
   document.addEventListener('click',event=>{
+    const symbol=event.target.closest('[data-select-function]');if(symbol){functionView.select(symbol.dataset.selectFunction);setView('functions');return;}
+    const functions=event.target.closest('[data-open-functions]');if(functions){selectFile(functions.dataset.openFunctions);setView('functions');return;}
+    const openFile=event.target.closest('[data-open-function-file]');if(openFile){selectFile(openFile.dataset.openFunctionFile);scope='focus';renderGraph();setView('map');return;}
     const file=event.target.closest('[data-file]'); if(file){selectFile(file.dataset.file);return;}
     const explore=event.target.closest('[data-explore]');if(explore){selectFile(explore.dataset.explore);scope='focus';renderGraph();setView('map');return;}
     const tab=event.target.closest('[data-view]');if(tab){setView(tab.dataset.view);return;}
@@ -211,8 +221,8 @@
     if(event.key==='/'){event.preventDefault();document.querySelector('.sidebar').classList.add('open');$('toggle-files').setAttribute('aria-expanded','true');$('search').focus();}
     if(event.target.matches('.graph-node')&&['Enter',' '].includes(event.key)){event.preventDefault();selectFile(event.target.dataset.file);}
     if(event.target.matches('[role=tab]')){
-      const views=['map','reading','impact','details'],index=views.indexOf(activeView);
-      if(['ArrowRight','ArrowLeft','Home','End'].includes(event.key)){event.preventDefault();setView(event.key==='Home'?'map':event.key==='End'?'details':views[(index+(event.key==='ArrowRight'?1:3))%4],true);}
+      const views=['map','functions','reading','impact','details'],index=views.indexOf(activeView);
+      if(['ArrowRight','ArrowLeft','Home','End'].includes(event.key)){event.preventDefault();setView(event.key==='Home'?'map':event.key==='End'?'details':views[(index+(event.key==='ArrowRight'?1:4))%5],true);}
     }
   });
   $('search').addEventListener('input',renderFiles);$('role-filter').addEventListener('change',renderFiles);
@@ -228,7 +238,7 @@
   $('load-report').addEventListener('click',()=>$('report-file').click());
   $('report-file').addEventListener('change',async event=>{
     const file=event.target.files[0];if(!file)return;
-    try{if(file.size>20_000_000)throw new Error('Choose a report smaller than 20 MB. Scan a subdirectory for a smaller report.');const value=JSON.parse(await file.text());validate(value);install(value);announce('Opened '+atlas.repository.name+' locally.');}catch(error){announce(error instanceof SyntaxError?'That file is not valid JSON. Choose a Repomap JSON report.':error.message);}
+    try{if(file.size>50_000_000)throw new Error('Choose a report smaller than 50 MB. Scan a subdirectory for a smaller report.');const value=JSON.parse(await file.text());validate(value);install(value);announce('Opened '+atlas.repository.name+' locally.');}catch(error){announce(error instanceof SyntaxError?'That file is not valid JSON. Choose a Repomap JSON report.':error.message);}
     event.target.value='';
   });
   $('export-notes').addEventListener('click',exportHandoff);
@@ -237,6 +247,7 @@
     const url=URL.createObjectURL(new Blob([JSON.stringify({atlas},null,2)],{type:'application/json'})),a=document.createElement('a');
     a.href=url;a.download=atlas.repository.name.replace(/[^a-z0-9-]/gi,'-')+'-repomap.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);announce('Saved the current map. Reopen it with Open report.');
   });
+  const functionView=RepomapFunctions({onSelect:s=>selectFile(s.file,s.id),sourceURL});
   RepomapGitHubUI({install,announce});
   try{install(JSON.parse($('atlas-data').textContent));}catch(error){announce(error.message);}
 })();

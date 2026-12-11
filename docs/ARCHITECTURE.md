@@ -16,7 +16,15 @@
 
 `web/github-ui.js` owns search, snapshot inspection, scope selection, progress, cancellation, and transactional report replacement. A Web Worker runs the trusted static scanner; source enters it as message data. Cancellation terminates the worker and invalidates stale results. The current graph is replaced only after download, analysis, and schema validation succeed. Save map downloads graph metadata without source bodies.
 
-`web/scan-core.js` is a dependency-free shared resolver for Rust Cargo path dependencies, module trees, qualified module prefixes, and quoted C/C++/HLSL includes. The browser also uses its JS/web-file lexical resolvers. The Python CLI invokes this same trusted module through `native_graph.py`, passing target text over stdin with a timeout; it never imports target modules or invokes Cargo. Node.js 18+ is optional for existing Python/JS CLI usage and required for native-language relationships. Missing Node or a resolver failure produces an explicit inventory-only notice.
+`web/scan-core.js` is a dependency-free shared resolver for Rust Cargo path dependencies, module trees, qualified module prefixes, and quoted C/C++/HLSL includes. The browser also uses its JS/web-file lexical resolvers. The Python CLI invokes this same trusted module through `native_graph.py`, passing target text over stdin with a timeout; it never imports target modules or invokes Cargo. Node.js 18+ is required for native-language file relationships and Rust/JS function analysis; existing Python AST and JS file imports remain available without it. Missing Node or a resolver failure is explicitly disclosed.
+
+## Function graph
+
+`web/call-graph.js` shares the lexer and Cargo module contexts across browser and CLI scans. It indexes definitions, lexical bindings, class/impl owners, and source ranges before resolving direct calls and function references. `function_graph.py` adds Python AST definitions and bindings in CLI reports. Neither adapter resolves by a repository-wide name match. Unknown receiver types, ambiguous definitions, and unsupported dynamic behavior remain unresolved.
+
+`atlas.call_graph` is optional for backward compatibility. Version 1 contains `symbols`, `edges`, `unresolved`, `unresolved_counts`, `omitted_unresolved`, and `coverage`. A definition ID combines file, line, and column; module initialization nodes use a separate ID. Edges distinguish `call` from `reference` and carry expression, line, column, and resolver evidence. Per-function unknown counts are complete within the scanner's supported syntax; stored expressions are bounded samples. Report validation checks identifiers, endpoint membership, file membership, source ranges, and collection bounds before replacing current data.
+
+`web/functions-ui.js` indexes incoming/outgoing relationships separately from file imports. It lists every detected definition in source order, supports name/ordinal search and repository-wide search, and renders at most 36 connected nodes in a deterministic force layout. Graph depth is one or two hops; the impact panel performs full reverse reachability with cycle protection and shortest paths. Solid calls and dashed references can be filtered independently. Dragging, panning, zooming, keyboard selection, and selection history support exploration. Every source link uses the scanned commit, and exports include selected function impact context.
 
 ## Navigation
 
@@ -26,7 +34,7 @@ Change impact is breadth-first reverse reachability over import, module, manifes
 
 ## Storage and sharing
 
-Notes are browser-local and revision-scoped. Export produces Markdown, including reading suggestions, the current impact paths, and user notes. Loading a report reads a user-selected JSON file locally, validates the schema, and replaces the current graph. Failed validation keeps the current report.
+Notes are browser-local and revision-scoped. Export produces Markdown, including reading suggestions, the current impact paths, and user notes. Loading a report reads a user-selected JSON file locally (up to 50 MB), validates the schema, and replaces the current graph. Failed validation keeps the current report. Saved maps retain function evidence but do not persist the current UI selection. Bundled HTML and showcase JSON use compact serialization to keep the larger LARP map below static-host file-size limits.
 
 `requirements.txt` contains the only runtime package dependency, Click. Python's standard library performs Python/web analysis and serving; the shared native resolver uses Node without npm dependencies. `scripts/acceptance.py` scans pinned external checkouts and verifies independently selected source facts. `scripts/build_showcase.py` assembles the generated acceptance reports into a static review site.
 

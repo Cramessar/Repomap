@@ -35,6 +35,11 @@ def check_relay(checkout: Path):
     approve=next(s for s in symbols if s['name']=='approve')
     require(approve['defined_in']=='engine.js' and approve['line']==121 and approve['used_in']==['app.js','tests/engine.test.mjs'],'Approval symbol points to exact definition and named import sites')
     require(all('/blob/'+RELAY_SHA+'/relay/' in n['url'] for n in a['nodes']),'Source permalinks include the exact revision and subdirectory')
+    g=a['call_graph']; named={s['id']:s for s in g['symbols']}
+    approve_fn=next(s for s in g['symbols'] if s['file']=='engine.js' and s['name']=='approve')
+    evaluate_fn=next(s for s in g['symbols'] if s['file']=='engine.js' and s['name']=='evaluate')
+    require(any(e['source']==approve_fn['id'] and e['target']==evaluate_fn['id'] and e['kind']=='call' and e['line']==126 for e in g['edges']), 'Relay approve calls evaluate at line 126')
+    require(any(e['target']==approve_fn['id'] and named[e['source']]['file']=='app.js' and e['kind']=='call' and e['line']==208 for e in g['edges']), 'Relay UI callback calls approve at line 208')
     a['repository']['name']='Relay'
     return a, {'target':'Relay','revision':RELAY_SHA,'files':len(a['nodes']),'relationships':len(a['edges']),'unresolved':len(a['unresolved']),'checks':'passed','engine_dependents':3,'named_imported_symbols':len(symbols)}
 
@@ -66,6 +71,10 @@ def check_flask(checkout: Path):
     flask=next(s for s in symbols if s['name']=='Flask' and s['defined_in']=='src/flask/app.py')
     require(flask['line']==108 and 'src/flask/__init__.py' in flask['used_in'],'Flask class has the correct definition and import evidence')
     require(all('/blob/'+FLASK_SHA+'/' in n['url'] for n in a['nodes']),'Source links pin the Flask snapshot')
+    g=a['call_graph']; named={s['id']:s for s in g['symbols']}
+    for caller,target,line in [('Flask.wsgi_app','Flask.full_dispatch_request',1658),('Flask.full_dispatch_request','Flask.dispatch_request',1051)]:
+        require(('self.'+target.split('.')[-1]+'(') in (checkout/'src/flask/app.py').read_text().splitlines()[line-1],f'Flask method source check at {line}')
+        require(any(named[e['source']]['qualified_name']==caller and named[e['target']]['qualified_name']==target and e['kind']=='call' and e['line']==line for e in g['edges']),f'Flask method path: {caller} to {target}')
     a['repository']['name']='Flask'
     roles={n['id']:n['role'] for n in a['nodes']}
     return a, {'target':'Flask','revision':FLASK_SHA,'files':len(a['nodes']),'relationships':len(a['edges']),'unresolved':len(a['unresolved']),'checks':'passed','app_dependents':len(impacts),'reachable_test_files':sum(roles[i['file']]=='test' for i in impacts),'named_imported_symbols':len(symbols)}
@@ -97,6 +106,17 @@ def check_larp(checkout: Path):
     require({e['specifier'] for e in a['unresolved'] if e['kind']=='module'}=={'host','lower'},'Oversized Rust module targets remain unresolved')
     require(all('/blob/'+LARP_SHA+'/' in n['url'] for n in a['nodes']),'Source links pin the LARP snapshot')
     require(not any('relationships are unavailable' in n['message'] for n in a['notices']),'Shared native resolver ran successfully')
+    graph=a['call_graph']; symbols={s['id']:s for s in graph['symbols']}
+    functions=[s for s in graph['symbols'] if s['file']=='crates/larp-gpu/src/resource.rs' and s['kind']!='module']
+    require(len(functions)==145,'All 145 resource.rs functions and methods are indexed')
+    chosen=functions[31]
+    require(chosen['qualified_name']=='Memory::for_resource' and chosen['line']==1104,'Function 32 is Memory::for_resource at line 1104')
+    wanted=[('crates/larp-gpu/src/resource.rs',2796,'Memory::for_resource'),('crates/larp-gpu/src/resource.rs',1106,'Memory::new'),('crates/larp-gpu/src/resource.rs',1110,'resource_attributes'),('crates/larp-gpu/src/descriptor/host.rs',208,'crate::resource::element')]
+    for path,line,text in wanted:
+        require(text in (checkout/path).read_text().splitlines()[line-1],f'Function source check {path}:{line}')
+    require(any(e['target']==chosen['id'] and symbols[e['source']]['name']=='committed' and e['line']==2796 and e['kind']=='call' for e in graph['edges']),'committed calls the selected method at line 2796')
+    require({symbols[e['target']]['qualified_name'] for e in graph['edges'] if e['source']==chosen['id'] and e['kind']=='call'}=={'Memory::new','resource_attributes'},'Method 32 has the two source-verified dependencies')
+    require(any(symbols[e['source']]['qualified_name']=='view_stride' and symbols[e['target']]['qualified_name']=='element' and e['line']==208 and e['kind']=='call' for e in graph['edges']),'Cross-file function call resolves to resource::element')
     return a, {'target':'LARP','revision':LARP_SHA,'files':len(a['nodes']),'relationships':len(a['edges']),'unresolved':len(a['unresolved']),'checks':'passed','excluded_oversized':28,'core_dependents':len(impact_of(a,'crates/larp-core/src/lib.rs'))}
 
 def main():

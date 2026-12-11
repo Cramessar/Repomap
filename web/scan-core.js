@@ -113,7 +113,7 @@
     }
     return {modules,references,symbols};
   }
-  function nativeRelations(files) {
+  function nativeRelations(files, includeContexts=false) {
     const texts=new Map(files.map(f=>[f.path,f.text])), edges=[], unresolved=[], external=[], notices=[], symbols={}, entries=[];
     const manifests=files.filter(f=>basename(f.path)==='Cargo.toml').map(f=>cargoInfo(f.path,f.text));
     const packages=manifests.filter(m=>m.pkg.name), packagesByDir=new Map(packages.map(p=>[p.dir,p]));
@@ -199,7 +199,7 @@
         }
       }
     }
-    return {edges,unresolved,external_imports:external,notices,symbols,entry_points:entries};
+    return {edges,unresolved,external_imports:external,notices,symbols,entry_points:entries,...(includeContexts?{module_contexts:[...contexts].flatMap(([file,items])=>items.map(c=>({file,root:c.root,module_path:c.modulePath,aliases:[...c.pkg.aliases].map(([name,p])=>[name,p.libRoot]),own_name:(c.pkg.lib.name||c.pkg.pkg.name).replaceAll('-','_'),lib_root:c.pkg.libRoot})))}:{})};
   }
   function jsReferences(text) {
     const t=lex(text),refs=[],symbols=[];
@@ -217,7 +217,7 @@
   }
   function buildAtlas(files, repository, excluded={}) {
     const nodes=files.map(f=>({id:f.path,path:f.path,name:basename(f.path),directory:dirname(f.path)||'.',language:LANGUAGES[ext(f.path)]||'Text',role:role(f.path),lines:f.text.split('\n').length-(f.text.endsWith('\n')?1:0),bytes:f.bytes??new TextEncoder().encode(f.text).length,sha256:'',git_blob_sha:f.sha||'',symbols:[],url:`${repository.url}/blob/${repository.revision}/${f.path.split('/').map(encodeURIComponent).join('/')}`})).sort((a,b)=>a.id.localeCompare(b.id));
-    const byId=new Map(nodes.map(n=>[n.id,n])),native=nativeRelations(files);
+    const byId=new Map(nodes.map(n=>[n.id,n])),native=nativeRelations(files,true);
     const edges=[...native.edges],unresolved=[...native.unresolved],external=[...native.external_imports],notices=[...native.notices];
     function resolve(source,ref){
       if(/^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(ref.specifier))return;
@@ -255,10 +255,11 @@
     if(byId.has('Cargo.toml'))reading.push({file:'Cargo.toml',reason:'Inspect the Cargo workspace and local package dependencies.'});
     if(entries.length){const start=entries[0].file;reading.push({file:start,reason:entries[0].reasons[0]+'.'});const seen=new Set([start]),q=[start];for(let i=0;i<q.length&&seen.size<4;i++)for(const child of [...outgoing.get(q[i])].filter(p=>byId.get(p)?.role==='source').sort((a,b)=>Number(!/\/(run|main|app)\./.test(a))-Number(!/\/(run|main|app)\./.test(b))||byId.get(b).incoming-byId.get(a).incoming||a.localeCompare(b))){if(seen.has(child)||seen.size>=4)continue;seen.add(child);q.push(child);reading.push({file:child,reason:`Direct dependency of ${q[i]}; inspect the source evidence.`});}const test=nodes.find(n=>n.role==='test'&&[...outgoing.get(n.id)].some(p=>seen.has(p)));if(test)reading.push({file:test.id,reason:'A test file referencing this area; a navigation clue, not measured coverage.'});}
     const python=nodes.filter(n=>n.language==='Python').length;if(python)notices.push({file:'',line:1,message:`${python} Python files inventoried. Browser scans do not parse Python imports; use the Python CLI for AST-backed Python relationships.`});
-    return {schema:'repomap.atlas.v1',generated_at:new Date().toISOString(),repository:{...repository,dirty:false,source_links:true,subdir:repository.subdir||'',scan_mode:'browser-public'},nodes,edges:resultEdges,entry_points:entries.slice(0,12),reading_path:reading,unresolved,external_imports:external,notices,excluded,stats:{files:nodes.length,relationships:resultEdges.length,source_files:nodes.filter(n=>n.role==='source').length,test_files:nodes.filter(n=>n.role==='test').length,unresolved:unresolved.length},limits:{max_files:800,max_bytes:512000,max_total_bytes:32000000,python:'Browser scans inventory Python files without resolving their imports. Use the Python CLI for Python AST analysis.',javascript:'Lexical JS/TS static imports, literal dynamic imports, require, and reexports. Computed imports, bundler aliases, and runtime behavior are not resolved.',native:'Rust Cargo local path dependencies, standard module declarations, explicit path attributes, and qualified module prefixes; quoted C/C++/HLSL includes. Conditional code is included; macros, cfg evaluation, reexport origins, and compiler include paths are not resolved. Cargo parsing covers common inline dependency declarations, not every TOML/Cargo form.',other:'HTML, CSS, and Markdown references use lexical patterns. Other languages are inventoried without inferred relationships.',impact:'Reverse reachability across static references; not runtime behavior or measured coverage.'}};
+    const callGraph=(typeof module==='object'&&module.exports?require('./call-graph.js'):globalThis.RepomapCalls).build(files,native);
+    return {call_graph:callGraph,schema:'repomap.atlas.v1',generated_at:new Date().toISOString(),repository:{...repository,dirty:false,source_links:true,subdir:repository.subdir||'',scan_mode:'browser-public'},nodes,edges:resultEdges,entry_points:entries.slice(0,12),reading_path:reading,unresolved,external_imports:external,notices,excluded,stats:{files:nodes.length,relationships:resultEdges.length,source_files:nodes.filter(n=>n.role==='source').length,test_files:nodes.filter(n=>n.role==='test').length,unresolved:unresolved.length},limits:{max_files:800,max_bytes:512000,max_total_bytes:32000000,python:'Browser scans inventory Python files without resolving their imports. Use the Python CLI for Python AST analysis.',javascript:'Lexical JS/TS static imports, literal dynamic imports, require, and reexports. Computed imports, bundler aliases, and runtime behavior are not resolved.',native:'Rust Cargo local path dependencies, standard module declarations, explicit path attributes, and qualified module prefixes; quoted C/C++/HLSL includes. Conditional code is included; macros, cfg evaluation, reexport origins, and compiler include paths are not resolved. Cargo parsing covers common inline dependency declarations, not every TOML/Cargo form.',other:'HTML, CSS, and Markdown references use lexical patterns. Other languages are inventoried without inferred relationships.',impact:'Reverse reachability across static references; not runtime behavior or measured coverage.'}};
   }
   return {LANGUAGES,NATIVE,KINDS,SKIP,ext,basename,dirname,normalize,join,role,eligible,lex,cargoInfo,rustInfo,nativeRelations,jsReferences,buildAtlas};
 });
 if(typeof module==='object'&&require.main===module){
-  let input='';process.stdin.setEncoding('utf8');process.stdin.on('data',part=>input+=part);process.stdin.on('end',()=>{try{process.stdout.write(JSON.stringify(module.exports.nativeRelations(JSON.parse(input).files)));}catch(error){process.stderr.write(error.message);process.exitCode=1;}});
+  let input='';process.stdin.setEncoding('utf8');process.stdin.on('data',part=>input+=part);process.stdin.on('end',()=>{try{const inputData=JSON.parse(input),native=module.exports.nativeRelations(inputData.files,!!inputData.calls);if(inputData.calls)native.call_graph=require('./call-graph.js').build(inputData.files,native);delete native.module_contexts;process.stdout.write(JSON.stringify(native));}catch(error){process.stderr.write(error.message);process.exitCode=1;}});
 }

@@ -66,7 +66,7 @@ git clone https://github.com/larpcity/larp.git ../larp-acceptance
 git -C ../larp-acceptance checkout --detach e2123dc75c32af4c8ecf2e87f56f3d5c790072e0
 
 python -m unittest discover -s tests -v
-node --test tests/test_scan_core.cjs tests/test_github_client.cjs
+node --test tests/test_scan_core.cjs tests/test_github_client.cjs tests/test_calls.cjs
 python scripts/acceptance.py --relay ../relay-acceptance --flask ../flask-acceptance --larp ../larp-acceptance --output ../atlas-acceptance
 python scripts/build_showcase.py --reports ../atlas-acceptance --output ../atlas-showcase
 ```
@@ -91,6 +91,26 @@ On December 11, 2026, the actual browser flow searched for `https://github.com/l
 
 A live keyword search for `larpcity` returned six GitHub results. Cancelling an in-progress scan preserved the current map. A non-GitHub URL was rejected. The generated map was downloaded through Save map and reopened through Open report, preserving the live 546/5,952/11 counts. Shader include evidence linked to the live commit at lines 23 and 46.
 
-Automated coverage includes 24 Python tests and 15 Node tests: the shared native resolver, explicit path attributes, workspace aliases, root-package tests, ambiguity, comments/raw strings/lifetimes, quoted includes, public input validation, immutable downloads, size limits, binary exclusions, rate limits, cancellation, and failed-download handling.
+Automated coverage includes 28 Python tests and 26 Node tests: the shared native resolver, explicit path attributes, workspace aliases, root-package tests, ambiguity, comments/raw strings/lifetimes, quoted includes, public input validation, immutable downloads, size limits, binary exclusions, rate limits, cancellation, failed-download handling, and the function-resolution cases below.
 
 The search dialog was checked in a 390 px frame (375 px content area); both the page and dialog had equal client and scroll widths, with no horizontal overflow.
+
+## Function and method acceptance
+
+The source-checked acceptance script now verifies function calls independently of file imports:
+
+| Snapshot | Verified connection |
+| --- | --- |
+| Relay | UI callback calls `approve` at `app.js:208`; `approve` calls `evaluate` at `engine.js:126` |
+| Flask | `Flask.wsgi_app` calls `Flask.full_dispatch_request` at line 1658; that method calls `Flask.dispatch_request` at line 1051 |
+| LARP | All 145 definitions in `crates/larp-gpu/src/resource.rs` are indexed; ordinal 32 is `Memory::for_resource` at line 1104 |
+| LARP | `committed` calls `Memory::for_resource` at line 2796; its resolved dependencies are `Memory::new` (1106) and `resource_attributes` (1110) |
+| LARP | `view_stride` in `descriptor/host.rs` calls `resource::element` at line 208 |
+
+Browser checks cover the numbered function list, `#32` search, caller/dependency modes, two-hop impact, evidence links, graph-node navigation and Back, keyboard selection, zoom/reset, and repository-wide function search. The pinned method has one direct caller, five further reachable dependents, and two potentially affected files when function references are included.
+
+The function workspace was also checked in a 390px mobile frame: page scroll width matched its 375px content width, the function index stacked above the graph, and graph coordinates adapted to the available width to keep text readable.
+
+A fresh live LARP scan also built function evidence in its browser worker. Its newer `2447376c3800e553599b5b6ec4f2ad8c5fa2e3d9` snapshot contains 146 resource-file definitions; `#32` still selects the same method. Saving and reopening that map retained the function graph and commit-pinned source links.
+
+Function regressions check scoped imports, type-specific methods with identical names, ambiguous cfg definitions, lexical shadowing, callback/reference distinctions, recursion, source ranges, Rust lifetimes/return types, nested functions, JS arrow receiver scope, Python class namespaces and rebound receivers, and malformed graph rejection. These checks do not establish complete compiler coverage or prove a proposed removal safe. Unresolved call counts and bounded samples remain visible in the function inspector.

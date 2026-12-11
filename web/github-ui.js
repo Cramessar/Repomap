@@ -51,7 +51,7 @@ function RepomapGitHubUI({install,announce}) {
     return new Promise((resolve,reject)=>{
       let url;
       try{
-        const code=$('scan-core').textContent+'\nonmessage = function(event) { try { const p=event.data; postMessage({atlas:RepomapScan.buildAtlas(p.files,p.repository,p.excluded)}); } catch(error) { postMessage({error:error.message}); } };';
+        const code=$('scan-core').textContent+'\n'+$('call-graph-core').textContent+'\nonmessage = function(event) { try { const p=event.data; postMessage({atlas:RepomapScan.buildAtlas(p.files,p.repository,p.excluded)}); } catch(error) { postMessage({error:error.message}); } };';
         url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));worker=new Worker(url);
       }catch{if(url)URL.revokeObjectURL(url);reject(new Error('This browser blocked the analysis worker. Try another browser or use the local CLI.'));return;}
       const active=worker,timer=setTimeout(()=>{cleanup();reject(new Error('Analysis exceeded 90 seconds. Try a smaller directory.'));},90000);
